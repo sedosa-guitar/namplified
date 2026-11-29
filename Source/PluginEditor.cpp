@@ -4605,6 +4605,192 @@ private:
     juce::TextButton close { "Close" };
 };
 
+class NAMCaptureGuide final : public NAMplifiedDialog
+{
+public:
+    explicit NAMCaptureGuide (juce::Component& parent)
+        : NAMplifiedDialog (parent, "How Create NAM works", 700, 510)
+    {
+        setHeadingFont (namplifiedDisplayFontOptions (29.0f));
+        setWantsKeyboardFocus (true);
+        styleLabel (position, {}, 14.0f, knobAccent, true);
+        styleLabel (title, {}, 24.0f, juce::Colour (0xffeef2f7), true);
+        styleLabel (instructions, {}, 16.0f);
+        styleLabel (alternative, {}, 15.0f, secondaryText);
+        for (auto& node : nodes)
+        {
+            styleLabel (node, {}, 15.0f, juce::Colour (0xffeef2f7), true);
+            node.setJustificationType (juce::Justification::centred);
+        }
+
+        int focusOrder = 1;
+        for (auto* button : { &previous, &next, &close })
+        {
+            button->getProperties().set ("namButtonFontHeight", 16.0);
+            button->setExplicitFocusOrder (focusOrder++);
+            addAndMakeVisible (*button);
+        }
+        next.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff514069));
+        previous.setTooltip ("Go back one step in the guide.");
+        close.setTooltip ("Close the guide and return to the capture dialog.");
+        previous.onClick = [this] { showPage (page - 1); };
+        next.onClick = [this] { advance(); };
+        close.onClick = [this] { dismiss(); };
+    }
+
+    void open()
+    {
+        showPage (0);
+        setVisible (true);
+        toFront (false);
+        enterModalState (true);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        NAMplifiedDialog::paint (g);
+        g.setColour (juce::Colour (0xff191620));
+        g.fillRoundedRectangle (diagram.toFloat(), 10.0f);
+
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            const auto node = nodes[i].getBounds().toFloat();
+            if (i > 0)
+            {
+                const auto start = static_cast<float> (nodes[i - 1].getRight()) + 5.0f;
+                const auto end = node.getX() - 5.0f;
+                const auto y = node.getCentreY();
+                g.setColour (knobAccent);
+                g.drawArrow ({ start, y, end, y }, 1.5f, 6.0f, 7.0f);
+            }
+            g.setColour (i == 1 ? juce::Colour (0xff47355e) : juce::Colour (0xff2b2435));
+            g.fillRoundedRectangle (node, 7.0f);
+            g.setColour (knobAccent.withAlpha (i == 1 ? 0.65f : 0.28f));
+            g.drawRoundedRectangle (node.reduced (0.5f), 7.0f, 1.0f);
+        }
+
+        const auto width = static_cast<float> (diagram.getWidth()) / static_cast<float> (pages.size());
+        for (size_t i = 0; i < pages.size(); ++i)
+        {
+            g.setColour (knobAccent.withAlpha (i <= page ? 0.85f : 0.20f));
+            g.fillRoundedRectangle (static_cast<float> (diagram.getX()) + width * static_cast<float> (i),
+                                    static_cast<float> (diagram.getBottom() + 9), width - 4.0f, 3.0f, 1.5f);
+        }
+    }
+
+    void resized() override
+    {
+        NAMplifiedDialog::resized();
+        auto area = panel().reduced (24).withTrimmedTop (77);
+        position.setBounds (area.removeFromTop (20));
+        title.setBounds (area.removeFromTop (34));
+        area.removeFromTop (10);
+        diagram = area.removeFromTop (82);
+        auto row = diagram.reduced (14, 15);
+        const auto width = (row.getWidth() - 2 * 28) / 3;
+        for (auto& node : nodes)
+        {
+            node.setBounds (row.removeFromLeft (width));
+            row.removeFromLeft (28);
+        }
+        area.removeFromTop (21);
+        instructions.setBounds (area.removeFromTop (65));
+        alternative.setBounds (area.removeFromTop (55));
+        auto buttons = area.removeFromBottom (34);
+        previous.setBounds (buttons.removeFromLeft (108));
+        close.setBounds (buttons.removeFromRight (110));
+        buttons.removeFromRight (8);
+        next.setBounds (buttons.removeFromRight (108));
+    }
+
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        if (key == juce::KeyPress (juce::KeyPress::leftKey))
+        {
+            showPage (page - 1);
+            return true;
+        }
+        if (key == juce::KeyPress (juce::KeyPress::rightKey))
+        {
+            if (page + 1 < pages.size())
+                advance();
+            return true;
+        }
+        return NAMplifiedDialog::keyPressed (key);
+    }
+
+private:
+    struct Page
+    {
+        const char* title;
+        std::array<const char*, 3> diagram;
+        const char* instructions;
+        const char* alternative;
+    };
+
+    static constexpr std::array<Page, 6> pages {{
+        { "Connect your gear", { "Interface output", "Gear", "Interface input" },
+          "Set your interface to 48 kHz. Connect its output to your amp, preamp or pedal. Connect the gear's line output or a microphone to the interface input.",
+          "For an amp with a speaker output, use a suitable load box or mic a speaker. Never connect a speaker output directly to the interface." },
+        { "Test levels and record", { "NAM test WAV", "Your gear", "Recorded return" },
+          "Choose the interface send and return. Run Test levels, then adjust the send or input gain if the return is silent or clipping. Click Start capture when levels pass.",
+          "Already recorded in your DAW? Import WAV pair accepts the test signal and its recorded return. You can skip the hardware recording." },
+        { "Train the model", { "Input + return WAV", "Local NAM trainer", "Verified .nam" },
+          "Use Set up trainer if it appears, then click Train model. NAMplified saves the WAV pair, trains locally and verifies that the resulting model can render audio.",
+          "Open log shows training progress and errors. You can retry a failed or cancelled training run using the saved WAV pair." },
+        { "Compare the same riff", { "Dry guitar DI", "Hardware + NAM", "Aligned comparison" },
+          "After training, Record DI or Load DI, then select Find differences. Keep the hardware connected for the first comparison so NAMplified can send that same riff through it.",
+          "NAMplified aligns and level-matches both versions, then finds up to three passages worth comparing. Open comparison lets you revisit a saved comparison." },
+        { "Listen blind", { "Matched recordings", "Blind A/B", "Reveal sources" },
+          "Unplug the hardware send and tick Send disconnected. Click a timestamp to loop a difference, or Full take to hear the whole riff.",
+          "Listen A and Listen B switch sources without losing your place. Blind A/B hides which is which until you click Reveal." },
+        { "Play your capture", { "Name the capture", "Choose Amp A or B", "Use in Rig" },
+          "Name the verified model and choose Amp A or Amp B. Confirm the hardware send is disconnected, then click Use in Rig.",
+          "Use in Rig saves the capture in your model library. Export NAM saves a separate .nam file you can move or share." }
+    }};
+
+    void showPage (size_t index)
+    {
+        if (index >= pages.size())
+            return;
+        page = index;
+        const auto& content = pages[page];
+        position.setText ("Step " + juce::String (static_cast<int> (page + 1)) + " of "
+                              + juce::String (static_cast<int> (pages.size())), juce::dontSendNotification);
+        title.setText (content.title, juce::dontSendNotification);
+        instructions.setText (content.instructions, juce::dontSendNotification);
+        alternative.setText (content.alternative, juce::dontSendNotification);
+        for (size_t i = 0; i < nodes.size(); ++i)
+            nodes[i].setText (content.diagram[i], juce::dontSendNotification);
+        const auto first = page == 0;
+        const auto last = page + 1 == pages.size();
+        previous.setEnabled (! first);
+        next.setButtonText (last ? "Done" : "Next");
+        next.setTooltip (last ? "Finish the guide and return to Create NAM." : "Show the next step.");
+        repaint();
+    }
+
+    void advance()
+    {
+        if (page + 1 == pages.size())
+            dismiss();
+        else
+            showPage (page + 1);
+    }
+
+    void dismiss() override
+    {
+        setVisible (false);
+        NAMplifiedDialog::dismiss();
+    }
+
+    size_t page = 0;
+    juce::Rectangle<int> diagram;
+    juce::Label position, title, instructions, alternative;
+    std::array<juce::Label, 3> nodes;
+    juce::TextButton previous { "Previous" }, next { "Next" }, close { "Close guide" };
+};
+
 class NAMCaptureDialog final : public NAMplifiedDialog, private juce::Timer
 {
 public:
@@ -4705,6 +4891,10 @@ public:
         };
         addAndMakeVisible (disconnected);
         addButton (close, [this] { dismiss(); });
+        addButton (showGuide, [this] { guide.open(); });
+        addChildComponent (guide);
+        showGuide.setTooltip ("Open the illustrated Create NAM guide.");
+        showGuide.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff514069));
 
         help.setTooltip ("Open the official Neural Amp Modeler trainer guide in your browser.");
         send.setTooltip ("Choose the interface output physically connected to your gear's input.");
@@ -4740,7 +4930,7 @@ public:
 
         int focusOrder = 1;
         for (auto* control : std::initializer_list<juce::Component*> {
-                 &help, &load, &send, &returnInput, &level, &testLevel, &record, &cancel,
+                 &showGuide, &help, &load, &send, &returnInput, &level, &testLevel, &record, &cancel,
                  &importPair, &save, &log, &setup, &train, &openComparison, &diInput,
                  &recordDI, &loadDI, &findDifferences, &disconnected, &listenA, &listenB,
                  &blind, &fullTake, &stopListening, &hits[0], &hits[1], &hits[2], &captureName,
@@ -4783,6 +4973,8 @@ public:
         NAMplifiedDialog::resized();
         const auto frame = panel();
         muteStatus.setBounds (frame.getRight() - 184, frame.getY() + 41, 160, 28);
+        showGuide.setBounds (muteStatus.getX() - 145, muteStatus.getY(), 132, 28);
+        guide.setBounds (getLocalBounds());
         auto area = frame.reduced (24).withTrimmedTop (72);
         const auto place = [] (juce::Rectangle<int>& row, juce::Component& control, int width)
         {
@@ -5825,7 +6017,8 @@ private:
     std::array<juce::TextButton, 3> hits;
     juce::TextButton importPair { "Import WAV pair" };
     juce::TextButton train { "Train model" }, setup { "Set up trainer" };
-    juce::TextButton log { "Open log" }, useModel { "Use in Rig" };
+    juce::TextButton log { "Open log" }, useModel { "Use in Rig" }, showGuide { "How it works" };
+    NAMCaptureGuide guide { *this };
     std::unique_ptr<juce::FileChooser> chooser;
 };
 
