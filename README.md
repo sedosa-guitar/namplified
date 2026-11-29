@@ -86,8 +86,10 @@ Switch between **Listen A** and **Listen B** to hear the same loop at matched le
 Use the waveform-plus icon between **Amp & IR Comparison** and **Preset Builder** to create a playable `.nam` model of your amp or pedal.
 
 1. Set your interface to **48 kHz**. Connect an interface output through a reamp box to your amp or pedal input, then connect the gear's output or a microphone to an interface input. Never connect an amp's speaker output directly to the interface.
-2. Select the connected **Interface output** and **Interface input**, then click **Start capture**. NAMplified downloads the official test WAV on first use and plays it through your gear while recording the return. The signal chain stays muted while the dialog is open.
-3. Click **Train model** and choose a destination folder. When training finishes, **Use in Amp A** loads the resulting `Capture.nam`. Disconnect the capture cables before closing the dialog to resume live monitoring.
+2. Select the connected **Interface output** and **Interface input** by name. Click **Test levels** to check for signal and clipping, then click **Start capture**. NAMplified uses the official test WAV and mutes the signal chain while the dialog is open. To train from Reaper instead, use **Import WAV pair** and select the official reference and its matching mono 48 kHz return. Set the send level and routing to match the original hardware recording if you plan to compare it later.
+3. Click **Train model** and choose a destination folder. NAMplified saves the WAV pair before training. You can reuse it after cancelling or if training fails. Each attempt has its own log.
+4. Select your guitar input and click **Record DI**, or use **Load DI** for a mono 48 kHz WAV up to 20 seconds. With the hardware still attached, click **Find differences**. NAMplified saves the DI, hardware return, and model together, then marks up to three passages. Disconnect the hardware send and tick **Send disconnected**. Click a marked time to loop the passage, or use **Blind A/B** to loop the strongest difference with randomized labels. **Reveal** shows which source was A. **Open comparison** loads a saved `Comparison.json` for offline listening.
+5. Name the model, select **Amp A** or **Amp B**, and click **Use in Rig**. You can find it again in the local capture browser, save it with the rig, or use **Export NAM** to save a separate copy.
 
 Click **Set up trainer** once to download the trainer and PyTorch. The standalone app includes Python, and training runs locally after setup. [Official NAM Trainer Guide](https://neural-amp-modeler.readthedocs.io/en/latest/tutorials/gui.html)
 
@@ -179,6 +181,14 @@ The suites check looper count-in, bar boundaries and multitrack playback,
 preset name validation and save/load, parallel amp and cabinet mixing, Standard
 and Ping Pong delay, both chorus modes, Rig Shootout playback and rig application,
 and pitch shifting at several intervals. The processor tests use a separate home directory inside the build folder.
+
+To exercise NAM capture, cancellation, retry, training, and rig reload with a virtual reference processor, run the smoke test after setting up the trainer. Pass the trainer's Python executable and the official reference WAV.
+
+```sh
+python3 Tests/CaptureTrainerSmoke.py build/NAMplifiedTests /path/to/trainer/venv/bin/python /path/to/input.wav
+```
+
+The smoke test runs three real training batches and saves the DI and both renders for inspection. It tests the workflow and model compatibility. Use normal training to evaluate the sound of a hardware capture.
 
 ## Installation
 

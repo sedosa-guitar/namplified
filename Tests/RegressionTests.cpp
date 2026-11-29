@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "NAMCaptureReference.h"
 #include "NAMCaptureFiles.h"
 
 #include <array>
@@ -744,6 +745,62 @@ void chorusTests (NAMplifiedAudioProcessor& processor)
     }
 }
 
+void namCaptureDifferenceTests()
+{
+    constexpr int rate = 48000;
+    constexpr int length = rate * 3;
+    constexpr int delay = 241;
+    juce::AudioBuffer<float> hardware (1, length + delay), model (1, length);
+    hardware.clear();
+    model.clear();
+    const auto addNote = [] (juce::AudioBuffer<float>& take, int start, int duration,
+                             double frequency, float amplitude)
+    {
+        for (int i = 0; i < duration; ++i)
+        {
+            const auto time = static_cast<double> (i) / rate;
+            const auto envelope = std::exp (-4.0 * time);
+            take.addSample (0, start + i, amplitude * static_cast<float> (envelope
+                * std::sin (juce::MathConstants<double>::twoPi * frequency * time)));
+        }
+    };
+    addNote (model, rate / 4, rate / 4, 220.0, 0.4f);
+    addNote (model, rate, rate / 4, 330.0, 0.4f);
+    addNote (model, 2 * rate, rate / 2, 440.0, 0.45f);
+    hardware.copyFrom (0, delay, model, 0, 0, length);
+    require (NAMCaptureComparison::analyse (model, model, 0, 0, rate).passages.empty(),
+             "Identical takes must not produce a difference");
+    model.applyGain (0.2f);
+    require (NAMCaptureComparison::analyse (hardware, model, delay, 0, rate).passages.empty(),
+             "Fixed latency and global playback gain must not produce a difference");
+    model.applyGain (5.0f);
+    addNote (model, rate, rate / 12, 2400.0, 0.65f);
+    model.clear (0, 2 * rate + rate / 4, rate / 4);
+    const auto analysis = NAMCaptureComparison::analyse (hardware, model, delay, 0, rate);
+    const auto hasHit = [&] (int begin, int end)
+    {
+        return std::any_of (analysis.passages.begin(), analysis.passages.end(), [&] (const auto& passage)
+        {
+            return passage.sample >= begin && passage.sample < end;
+        });
+    };
+    require (hasHit (rate - 512, rate + rate / 10), "An altered attack must be detectable");
+    require (hasHit (2 * rate + rate / 4 - 512, 2 * rate + rate / 2), "A shorter audible sustain must be detectable");
+    require (! hasHit (5 * rate / 2 + 1024, length), "Silence must not produce a hit");
+
+    juce::AudioBuffer<float> adjacentHardware (1, rate), adjacentModel (1, rate);
+    adjacentHardware.clear();
+    adjacentModel.clear();
+    for (const int attack : { rate / 4, rate / 4 + rate / 8 })
+    {
+        addNote (adjacentHardware, attack, rate / 20, 330.0, 0.35f);
+        addNote (adjacentModel, attack, rate / 20, 1200.0, 0.35f);
+    }
+    const auto neighboring = NAMCaptureComparison::analyse (adjacentHardware, adjacentModel, 0, 0, rate);
+    require (neighboring.passages.size() == 2,
+             "Neighboring altered attacks must each produce one hit, with no duplicate windows");
+}
+
 void namCaptureTests (NAMplifiedAudioProcessor& processor, const juce::File& testHome)
 {
     using Session = NAMCaptureSession;
@@ -842,6 +899,45 @@ void namCaptureTests (NAMplifiedAudioProcessor& processor, const juce::File& tes
              "Cancelling must stop the send and leave the rig muted");
     session.close();
     require (session.getState() == Session::State::closed, "Closing must release the capture routing");
+    session.open();
+    juce::AudioBuffer<float> hardware (1, 8), model (1, 8);
+    for (int i = 0; i < 8; ++i)
+    {
+        hardware.setSample (0, i, static_cast<float> (i) * 0.05f);
+        model.setSample (0, i, static_cast<float> (i) * -0.05f);
+    }
+    session.setComparison (std::move (hardware), std::move (model));
+    session.beginComparison (2, 7, true);
+    processor.processBlock (audio, midi);
+    require (near (audio.getSample (0, 0), 0.10, 0.00001) && near (audio.getSample (0, 2), 0.20, 0.00001),
+             "Comparison must start with the selected loop range");
+    session.selectComparisonSource (1);
+    processor.processBlock (audio, midi);
+    require (near (audio.getSample (0, 0), -0.25, 0.00001)
+                 && near (audio.getSample (0, 1), -0.30, 0.00001)
+                 && near (audio.getSample (0, 2), -0.10, 0.00001),
+             "Blind A/B source changes must preserve timeline position and the loop boundary");
+    session.stopComparison();
+    processor.processBlock (audio, midi);
+    require (audio.getMagnitude (0, 3) == 0.0f && audio.getMagnitude (1, 3) == 0.0f,
+             "Stopping the comparison must restore capture silence");
+    require (session.start (stimulus.audio, 1, -1, 1.0f, Session::sampleRate, 2, 2, false),
+             "Dry recording must not require a hardware send");
+    putReturnOnRight (0);
+    processor.processBlock (audio, midi);
+    require (audio.getMagnitude (0, 3) == 0.0f && audio.getMagnitude (1, 3) == 0.0f,
+             "Recording a DI must keep every interface output silent");
+    session.finishInputRecording();
+    const auto dry = session.takeRecording();
+    require (dry.getNumSamples() == 3 && dry.getSample (0, 2) == returned[2],
+             "A manually finished DI must preserve the selected dry channel at its recorded length");
+    juce::AudioBuffer<float> imported;
+    require (NAMCaptureFiles::readReturn (folder.getChildFile ("output.wav"), 5, imported).wasOk()
+                 && imported.getNumSamples() == 5,
+             "The saved return WAV must reopen for training");
+    require (NAMCaptureFiles::readReturn (folder.getChildFile ("output.wav"), 4, imported).failed(),
+             "WAV import must reject a mismatched return length");
+    session.close();
 }
 
 void diExportTests (const juce::File& testHome)
@@ -871,6 +967,96 @@ void diExportTests (const juce::File& testHome)
     for (int i = 0; i < take.getNumSamples(); ++i)
         require (restored.getSample (0, i) == take.getSample (0, i),
                  "Export must preserve the dry samples without clipping or gain changes");
+}
+
+void captureTrainerSmoke (NAMplifiedAudioProcessor& processor, const juce::File& root, bool verify)
+{
+    using Session = NAMCaptureSession;
+    constexpr int rate = Session::sampleRate, block = 128, delay = 241;
+    processor.prepareToPlay (rate, block);
+    auto& session = processor.getCaptureSession();
+
+    const auto processReference = [&] (const juce::AudioBuffer<float>& input)
+    {
+        session.open();
+        require (session.start (input, 1, 0, 1.0f, rate, 2, 2), "Could not start the virtual hardware path");
+        juce::AudioBuffer<float> buffer (2, block);
+        juce::MidiBuffer midi;
+        std::array<float, delay> delayLine {};
+        int read = 0;
+        while (session.getState() == Session::State::recording)
+        {
+            buffer.clear();
+            for (int i = 0; i < block; ++i)
+                buffer.setSample (1, i, delayLine[static_cast<size_t> ((read + i) % delay)]);
+            processor.processBlock (buffer, midi);
+            for (int i = 0; i < block; ++i)
+                delayLine[static_cast<size_t> ((read + i) % delay)] = 0.7f * std::tanh (2.1f * buffer.getSample (0, i));
+            read = (read + block) % delay;
+        }
+        auto take = session.takeRecording();
+        session.close();
+        return take;
+    };
+    if (! verify)
+    {
+        NAMCaptureFiles::Stimulus input;
+        require (NAMCaptureFiles::readStimulus (root.getChildFile ("official.wav"), input).wasOk(),
+                 "Could not load the official trainer stimulus");
+        auto output = processReference (input.audio);
+        juce::File saved;
+        require (NAMCaptureFiles::exportPair (root, input, output, saved).wasOk(), "Could not save the hardware capture");
+        require (saved == root.getChildFile ("NAM Capture"), "Run the smoke test in a new folder");
+        juce::AudioBuffer<float> imported;
+        require (NAMCaptureFiles::readReturn (saved.getChildFile ("output.wav"), input.audio.getNumSamples(), imported).wasOk(),
+                 "Could not import the virtual hardware WAV");
+        return;
+    }
+
+    const auto file = root.getChildFile ("run/Capture.nam");
+    NAMCaptureComparison::Latency latency;
+    require (NAMCaptureComparison::readLatency (file, latency).wasOk() && latency.hardware == delay,
+             "The trainer must preserve the measured fixture latency in the exported model");
+    juce::AudioBuffer<float> di (1, rate * 3), model;
+    di.clear();
+    for (int i = rate / 4; i < 2 * rate; ++i)
+    {
+        const auto time = static_cast<double> (i) / rate;
+        const auto attack = 0.28 * std::exp (-4.5 * std::fmod (time - 0.25, 0.38));
+        di.setSample (0, i, static_cast<float> (attack * std::sin (juce::MathConstants<double>::twoPi * 196.0 * time)));
+    }
+    auto hardware = processReference (di);
+    require (NAMplifiedAudioProcessor::renderCaptureModel (file, di, model).wasOk(), "NAMplified must render the trained model");
+    require (model.getMagnitude (0, model.getNumSamples()) > 0.001f, "The trained model should produce audible output");
+    auto analysis = NAMCaptureComparison::analyse (hardware, model, latency.hardware, latency.model, rate);
+    require (analysis.hardware.getNumSamples() == di.getNumSamples() - delay,
+             "The comparison must align the hardware and model to the DI timeline");
+    require (NAMplifiedAudioProcessor::exportDIWav (root.getChildFile ("DI.wav"), di, rate)
+             && NAMplifiedAudioProcessor::exportDIWav (root.getChildFile ("Hardware.wav"), hardware, rate)
+             && NAMplifiedAudioProcessor::exportDIWav (root.getChildFile ("Model.wav"), model, rate),
+             "Could not save the independently rendered listening files");
+    const auto savedComparison = root.getChildFile ("Comparison");
+    const NAMCaptureReference::Routing routing { 1, 0, 1.0f };
+    require (NAMCaptureReference::save (savedComparison, file, di, hardware, latency, routing).wasOk(),
+             "The hardware reference and model must be saved together");
+    NAMCaptureReference::Comparison restoredComparison;
+    require (NAMCaptureReference::read (savedComparison.getChildFile ("Comparison.json"), restoredComparison).wasOk()
+                 && restoredComparison.latency.hardware == delay && restoredComparison.routing == routing
+                 && restoredComparison.hardware.getNumSamples() == di.getNumSamples()
+                 && juce::SHA256 (restoredComparison.model) == juce::SHA256 (file),
+             "A saved comparison must reopen without hardware and preserve calibration and the exact model");
+    processor.loadNAMCapture (0, file);
+    for (int i = 0; i < 300 && processor.getNAMCaptureStatus (0) != "Loaded"; ++i)
+        juce::Thread::sleep (20);
+    require (processor.getNAMCaptureStatus (0) == "Loaded", "The amp slot must load the trained model");
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    auto restored = std::make_unique<NAMplifiedAudioProcessor>();
+    restored->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    require (restored->getNAMCaptureFile (0) == file, "The saved rig must retain the trained model path");
+    for (int i = 0; i < 300 && restored->getNAMCaptureStatus (0) != "Loaded"; ++i)
+        juce::Thread::sleep (20);
+    require (restored->getNAMCaptureStatus (0) == "Loaded", "The trained model must load after restoring the saved rig");
 }
 
 void auditionLoopTests (NAMplifiedAudioProcessor& processor)
@@ -1072,7 +1258,16 @@ int main (int argc, char** argv)
             else if (suite == "comparison_apply")
                 comparisonApplyTests (*processor, testHome);
             else if (suite == "nam_capture")
+            {
                 namCaptureTests (*processor, testHome);
+                namCaptureDifferenceTests();
+            }
+            else if (suite == "nam_capture_fixture" || suite == "nam_capture_trained")
+            {
+                const juce::File smokeRoot (juce::SystemStats::getEnvironmentVariable ("NAM_CAPTURE_SMOKE_ROOT", {}));
+                require (smokeRoot.isDirectory(), "NAM_CAPTURE_SMOKE_ROOT must point to the isolated smoke-test folder");
+                captureTrainerSmoke (*processor, smokeRoot, suite == "nam_capture_trained");
+            }
             else if (suite == "di_export")
                 diExportTests (testHome);
             else if (suite == "audition_loop")

@@ -2,6 +2,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "NAMCaptureFiles.h"
+#include "NAMCaptureReference.h"
 #include "NAMLocalTrainer.h"
 #include "Tone3000Client.h"
 #include <BinaryData.h>
@@ -1170,6 +1171,7 @@ public:
 
     NAMCaptureBrowser (NAMplifiedAudioProcessor& processor, int blockSlot, Selection onSelect)
         : lookAndFeel (processor), slot (blockSlot), selection (std::move (onSelect)),
+          managedFolder (processor.getUserPresetLibraryDirectory().getChildFile ("Captures")),
           listBox ("NAM captures", this)
     {
         setLookAndFeel (&lookAndFeel);
@@ -1218,10 +1220,7 @@ public:
 
         const juce::File savedFolder (namplifiedSettings().getValue ("captureLibraryDirectory"));
         rootFolder = savedFolder.isDirectory() ? savedFolder : lastNAMDirectory();
-        if (rootFolder.isDirectory())
-            scanFolder();
-        else
-            status.setText ("Choose a local folder containing your NAM captures.", juce::dontSendNotification);
+        scanFolder();
     }
 
     ~NAMCaptureBrowser() override { setLookAndFeel (nullptr); }
@@ -1377,18 +1376,16 @@ private:
     void scanFolder()
     {
         captures.clear();
-        if (! rootFolder.isDirectory())
-        {
-            status.setText ("Choose a folder containing NAM captures.", juce::dontSendNotification);
-            refreshRows();
-            return;
-        }
-        juce::RangedDirectoryIterator iterator (rootFolder, true, "*", juce::File::findFiles);
+        juce::Array<juce::File> files;
+        for (const auto& folder : { rootFolder, managedFolder })
+            if (folder.isDirectory())
+                for (const auto& item : juce::RangedDirectoryIterator (folder, true, "*", juce::File::findFiles))
+                    if (item.getFile().hasFileExtension ("nam"))
+                        files.addIfNotAlreadyThere (item.getFile());
+
         juce::StringArray families;
-        for (const auto& item : iterator)
+        for (const auto& file : files)
         {
-            const auto file = item.getFile();
-            if (! file.hasFileExtension ("nam")) continue;
             const auto sidecar = file.getSiblingFile (file.getFileNameWithoutExtension() + ".t3k.json");
             auto metadata = sidecar.existsAsFile() ? juce::JSON::parse (sidecar.loadFileAsString()) : juce::var();
             const auto tone = metadata.getProperty ("tone", {}).toString();
@@ -1499,7 +1496,7 @@ private:
     NAMplifiedLookAndFeel lookAndFeel;
     int slot;
     Selection selection;
-    juce::File rootFolder;
+    juce::File rootFolder, managedFolder;
     std::vector<Capture> captures;
     std::vector<int> visibleCaptures;
     juce::Label title, status;
@@ -4593,7 +4590,7 @@ class NAMCaptureDialog final : public NAMplifiedDialog, private juce::Timer
 {
 public:
     NAMCaptureDialog (NAMplifiedAudioProcessor& p, juce::Component& parent)
-        : NAMplifiedDialog (parent, "Create NAM Capture", 694, 548),
+        : NAMplifiedDialog (parent, "Create NAM Capture", 760, 700),
           processor (p), session (p.getCaptureSession())
     {
         setHeadingFont (namplifiedDisplayFontOptions (29.0f));
@@ -4603,26 +4600,24 @@ public:
         muteStatus.setJustificationType (juce::Justification::centred);
         styleLabel (routingHint, "1. Connect interface out to gear in. Return the gear's line out or a mic to interface in.", 15.0f);
         styleLabel (safety, "Never connect an amp's speaker output directly to your interface.", 14.0f);
-        styleLabel (instructions, "2. Select those channels below. Click Start capture and wait for the test WAV to finish.", 15.0f);
-        styleLabel (trainingHint, "3. Click Train model, choose a folder, then click Use in Amp A when training finishes.", 15.0f);
+        styleLabel (instructions, "2. Set up the trainer, select the channels, and test levels. Then click Start capture.", 15.0f);
+        styleLabel (trainingHint, "3. Click Train model. Record or load a DI to compare it before selecting Use in Rig.", 15.0f);
+        styleLabel (comparisonHint, "Compare hardware and capture using the same guitar DI.", 14.0f, knobAccent, true);
         styleLabel (source, "Official NAM input.wav", 16.0f);
         styleLabel (sendLabel, "Interface output (send)", 15.0f);
         styleLabel (returnLabel, "Interface input (return)", 15.0f);
         styleLabel (levelLabel, "Send level", 15.0f);
         styleLabel (status, {}, 15.0f, knobAccent);
+        styleLabel (routingPreview, {}, 14.0f, knobAccent);
         styleLabel (exitHint, "Disconnect the capture loop before closing to resume live monitoring.", 14.0f);
         help.setFont (juce::Font (namplifiedFontOptions (14.0f)), false, juce::Justification::right);
         help.setColour (juce::HyperlinkButton::textColourId, knobAccent);
         addAndMakeVisible (help);
-        send.addItem ("Output 1", 1);
-        send.addItem ("Output 2", 2);
-        returnInput.addItem ("Input 1", 1);
-        returnInput.addItem ("Input 2", 2);
-        for (auto* box : { &send, &returnInput })
-        {
-            box->setSelectedId (1, juce::dontSendNotification);
-            addAndMakeVisible (*box);
-        }
+        addAndMakeVisible (send);
+        addAndMakeVisible (returnInput);
+        send.onChange = [this] { updateRoutingPreview(); };
+        returnInput.onChange = [this] { updateRoutingPreview(); };
+        refreshChannels();
         send.setTitle ("Interface output (send)");
         returnInput.setTitle ("Interface input (return)");
         level.setTitle ("Send level");
@@ -4634,7 +4629,9 @@ public:
         addAndMakeVisible (level);
         addAndMakeVisible (progressBar);
         addButton (load, [this] { chooseStimulus(); });
-        addButton (record, [this] { startCapture(); });
+        addButton (importPair, [this] { chooseStimulus (true); });
+        addButton (record, [this] { startCapture (false); });
+        addButton (testLevel, [this] { startCapture (true); });
         addButton (cancel, [this]
         {
             if (trainerTask == TrainerTask::training)
@@ -4644,6 +4641,7 @@ public:
                 return;
             }
             session.cancel();
+            takeMode = TakeMode::training;
             lastState = session.getState();
             progressValue = 0.0;
             message ("Capture cancelled.");
@@ -4653,11 +4651,37 @@ public:
         addButton (train, [this] { chooseExportFolder (true); });
         addButton (setup, [this] { prepareTrainer(); });
         addButton (log, [this] { trainerLog.startAsProcess(); });
-        addButton (useModel, [this]
+        addButton (useModel, [this] { useInRig(); });
+        addButton (loadDI, [this] { chooseDI(); });
+        addButton (recordDI, [this] { toggleDI(); });
+        addButton (findDifferences, [this] { compareTake(); });
+        addButton (openComparison, [this] { chooseComparison(); });
+        addButton (fullTake, [this] { listen (0, comparisonLength, false); });
+        addButton (stopListening, [this] { session.stopComparison(); });
+        addButton (listenA, [this] { chooseSide (0); });
+        addButton (listenB, [this] { chooseSide (1); });
+        addButton (blind, [this] { toggleBlind(); });
+        addButton (exportModel, [this] { chooseModelExport(); });
+        for (int i = 0; i < 3; ++i)
+            addButton (hits[static_cast<size_t> (i)], [this, i] { loopHit (i); });
+        ampSlot.addItem ("Amp A", 1);
+        ampSlot.addItem ("Amp B", 2);
+        ampSlot.setSelectedId (1);
+        ampSlot.setTitle ("Destination amp");
+        addAndMakeVisible (ampSlot);
+        diInput.setTitle ("DI input");
+        addAndMakeVisible (diInput);
+        captureName.setFont (namplifiedFontOptions (15.0f));
+        captureName.setTextToShowWhenEmpty ("Capture name", secondaryText);
+        captureName.setTitle ("Capture name");
+        addAndMakeVisible (captureName);
+        disconnected.onClick = [this]
         {
-            processor.loadNAMCapture (0, trainedModel);
-            message ("Loading the trained model into Amp A. Disconnect the capture loop before closing.");
-        });
+            if (! disconnected.getToggleState())
+                session.stopComparison();
+            updateControls();
+        };
+        addAndMakeVisible (disconnected);
         addButton (close, [this] { dismiss(); });
         updateControls();
         startTimerHz (20);
@@ -4710,31 +4734,76 @@ public:
             pair.first->setBounds (labels.removeFromLeft (column).withTrimmedRight (10));
             pair.second->setBounds (channels.removeFromLeft (column).withTrimmedRight (10));
         }
-        area.removeFromTop (12);
+        routingPreview.setBounds (area.removeFromTop (26));
         progressBar.setBounds (area.removeFromTop (18));
         area.removeFromTop (8);
         status.setBounds (area.removeFromTop (52));
-        auto footer = area.removeFromBottom (38);
-        exitHint.setBounds (area.removeFromBottom (28));
-        auto trainerRow = area.removeFromBottom (38);
+        auto hardwareRow = area.removeFromTop (36);
+        record.setBounds (hardwareRow.removeFromLeft (148));
+        hardwareRow.removeFromLeft (8);
+        testLevel.setBounds (hardwareRow.removeFromLeft (124));
+        hardwareRow.removeFromLeft (8);
+        cancel.setBounds (hardwareRow.removeFromLeft (92));
+        save.setBounds (hardwareRow.removeFromRight (144));
+
+        area.removeFromTop (5);
+        auto trainerRow = area.removeFromTop (36);
+        importPair.setBounds (trainerRow.removeFromLeft (150));
+        trainerRow.removeFromLeft (8);
         train.setBounds (trainerRow.removeFromLeft (144));
         trainerRow.removeFromLeft (8);
         setup.setBounds (trainerRow.removeFromLeft (150));
         trainerRow.removeFromLeft (8);
         log.setBounds (trainerRow.removeFromLeft (112));
-        trainerRow.removeFromLeft (8);
-        useModel.setBounds (trainerRow.removeFromLeft (150));
-        close.setBounds (footer.removeFromRight (82));
-        footer.removeFromRight (8);
-        save.setBounds (footer.removeFromRight (144));
-        record.setBounds (footer.removeFromLeft (148));
+
+        area.removeFromTop (10);
+        auto comparisonTitle = area.removeFromTop (26);
+        openComparison.setBounds (comparisonTitle.removeFromRight (166));
+        comparisonHint.setBounds (comparisonTitle);
+        area.removeFromTop (4);
+        auto diRow = area.removeFromTop (34);
+        diInput.setBounds (diRow.removeFromLeft (130));
+        diRow.removeFromLeft (8);
+        recordDI.setBounds (diRow.removeFromLeft (105));
+        diRow.removeFromLeft (8);
+        loadDI.setBounds (diRow.removeFromLeft (105));
+        diRow.removeFromLeft (8);
+        findDifferences.setBounds (diRow.removeFromLeft (164));
+        diRow.removeFromLeft (8);
+        disconnected.setBounds (diRow);
+
+        area.removeFromTop (5);
+        auto listenRow = area.removeFromTop (34);
+        for (auto* button : { &listenA, &listenB, &blind, &fullTake, &stopListening })
+        {
+            button->setBounds (listenRow.removeFromLeft (84));
+            listenRow.removeFromLeft (5);
+        }
+        for (auto& button : hits)
+        {
+            button.setBounds (listenRow.removeFromLeft (84));
+            listenRow.removeFromLeft (4);
+        }
+
+        area.removeFromTop (7);
+        auto footer = area.removeFromTop (34);
+        captureName.setBounds (footer.removeFromLeft (180));
         footer.removeFromLeft (8);
-        cancel.setBounds (footer.removeFromLeft (92));
+        ampSlot.setBounds (footer.removeFromLeft (86));
+        footer.removeFromLeft (8);
+        useModel.setBounds (footer.removeFromLeft (140));
+        footer.removeFromLeft (8);
+        exportModel.setBounds (footer.removeFromLeft (112));
+        close.setBounds (footer.removeFromRight (82));
+        exitHint.setBounds (area.removeFromTop (24));
     }
 
 private:
     using State = NAMCaptureSession::State;
-    enum class TrainerTask { idle, extractRuntime, setup, training };
+    enum class TrainerTask { idle, extractRuntime, setup, training, verifyModel, compare };
+    enum class TakeMode { training, level, di, hardware };
+
+    using HardwareRouting = NAMCaptureReference::Routing;
 
     bool trainerReady() const
     {
@@ -4763,10 +4832,12 @@ private:
     {
         stimulus = std::move (acquired);
         take.setSize (0, 0);
+        savedTake = juce::File();
         progressValue = 0.0;
         const auto seconds = static_cast<double> (stimulus.audio.getNumSamples()) / NAMCaptureSession::sampleRate;
         source.setText (name + "  (" + juce::String (seconds, 1) + " s)", juce::dontSendNotification);
-        message ("Choose the interface output and input connected to your gear, then start capture.");
+        message (trainerReady() ? "Select your hardware channels and test levels before recording."
+                                : "Set up the local trainer before recording. You can test the hardware levels first.");
     }
 
     void loadOfficialStimulus()
@@ -4805,7 +4876,7 @@ private:
         }
     }
 
-    void chooseStimulus()
+    void chooseStimulus (bool importing = false)
     {
         chooser = std::make_unique<juce::FileChooser> ("Choose the NAM trainer input WAV",
                                                        lastAssetDirectory ("NAMCapture"), "*.wav");
@@ -4813,7 +4884,7 @@ private:
         updateControls();
         const juce::Component::SafePointer<NAMCaptureDialog> safe (this);
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-            [safe] (const juce::FileChooser& dialog)
+            [safe, importing] (const juce::FileChooser& dialog)
             {
                 if (safe == nullptr) return;
                 safe->choosing = false;
@@ -4825,7 +4896,16 @@ private:
                     if (result.wasOk())
                     {
                         rememberAssetDirectory ("NAMCapture", file);
-                        safe->useStimulus (std::move (acquired), file.getFileName());
+                        if (importing)
+                        {
+                            juce::MessageManager::callAsync ([safe, input = std::make_shared<NAMCaptureFiles::Stimulus> (std::move (acquired)), file]
+                            {
+                                if (safe != nullptr)
+                                    safe->chooseImportedReturn (input, file);
+                            });
+                        }
+                        else
+                            safe->useStimulus (std::move (acquired), file.getFileName());
                     }
                     else
                         safe->message (result.getErrorMessage());
@@ -4834,8 +4914,79 @@ private:
             });
     }
 
-    void startCapture()
+    void chooseImportedReturn (std::shared_ptr<NAMCaptureFiles::Stimulus> input, const juce::File& inputFile)
     {
+        chooser = std::make_unique<juce::FileChooser> ("Choose the matching hardware return WAV",
+                                                       inputFile.getParentDirectory(), "*.wav");
+        choosing = true;
+        updateControls();
+        const juce::Component::SafePointer<NAMCaptureDialog> safe (this);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [safe, input, inputFile] (const juce::FileChooser& dialog)
+            {
+                if (safe == nullptr) return;
+                safe->choosing = false;
+                const auto file = dialog.getResult();
+                if (file != juce::File())
+                {
+                    juce::AudioBuffer<float> acquired;
+                    const auto result = NAMCaptureFiles::readReturn (file, input->audio.getNumSamples(), acquired);
+                    if (result.wasOk())
+                    {
+                        safe->useStimulus (std::move (*input), inputFile.getFileName());
+                        safe->take = std::move (acquired);
+                        safe->trainingRouting = safe->currentRouting();
+                        safe->progressValue = 1.0;
+                        safe->message ("WAV pair imported. Select Train model to validate and train it.");
+                    }
+                    else
+                        safe->message (result.getErrorMessage());
+                }
+                safe->updateControls();
+            });
+    }
+
+    void refreshChannels()
+    {
+        const auto [inputs, outputs] = processor.getCaptureChannels();
+        const auto refresh = [] (juce::ComboBox& box, const juce::StringArray& names, int count, const char* fallback)
+        {
+            juce::StringArray labels;
+            for (int i = 0; i < count && (names.isEmpty() || i < names.size()); ++i)
+                labels.add (names[i].isNotEmpty() ? names[i] : juce::String (fallback) + juce::String (i + 1));
+            bool same = labels.size() == box.getNumItems();
+            for (int i = 0; same && i < labels.size(); ++i)
+                same = labels[i] == box.getItemText (i);
+            if (same) return;
+
+            const auto previous = box.getText();
+            box.clear (juce::dontSendNotification);
+            for (int i = 0; i < labels.size(); ++i)
+                box.addItem (labels[i], i + 1);
+            if (! labels.isEmpty())
+                box.setSelectedItemIndex (juce::jmax (0, labels.indexOf (previous)), juce::dontSendNotification);
+        };
+        refresh (send, outputs, processor.getTotalNumOutputChannels(), "Output ");
+        refresh (returnInput, inputs, processor.getTotalNumInputChannels(), "Input ");
+        refresh (diInput, inputs, processor.getTotalNumInputChannels(), "Input ");
+        updateRoutingPreview();
+    }
+
+    void updateRoutingPreview()
+    {
+        const auto output = send.getText();
+        const auto input = returnInput.getText();
+        routingPreview.setText (output.isEmpty() || input.isEmpty() ? "Choose an interface output and return."
+                              : output + " → hardware → " + input, juce::dontSendNotification);
+    }
+
+    void startCapture (bool levelCheck)
+    {
+        if (! levelCheck && ! trainerReady())
+        {
+            message ("Select Set up trainer before starting the hardware capture.");
+            return;
+        }
         if (const auto audioStatus = processor.getAudioStatus(); audioStatus.isNotEmpty())
         {
             message (audioStatus);
@@ -4846,17 +4997,48 @@ private:
             message ("Set the interface sample rate to 48 kHz in Audio / MIDI Settings.");
             return;
         }
-        if (! session.start (stimulus.audio, returnInput.getSelectedId() - 1, send.getSelectedId() - 1,
-                             juce::Decibels::decibelsToGain (static_cast<float> (level.getValue())),
-                             processor.getSampleRate(), processor.getTotalNumInputChannels(), processor.getTotalNumOutputChannels()))
+        const auto routing = currentRouting();
+        if (! levelCheck && (! levelsPassed || ! (routing == testedRouting)))
+        {
+            message ("Select Test levels to check this output, return, and send level before recording.");
+            return;
+        }
+
+        juce::AudioBuffer<float> probe;
+        if (levelCheck)
+        {
+            constexpr int rate = NAMCaptureSession::sampleRate;
+            probe.setSize (1, rate * 2);
+            for (int i = 0; i < probe.getNumSamples(); ++i)
+            {
+                const auto seconds = static_cast<double> (i) / rate;
+                const auto fade = juce::jmin (1.0, juce::jmin (seconds, 2.0 - seconds) * 20.0);
+                const auto phase = juce::MathConstants<double>::twoPi * seconds;
+                probe.setSample (0, i, static_cast<float> (fade * (0.56 * std::sin (173.0 * phase)
+                                                               + 0.38 * std::sin (519.0 * phase))));
+            }
+        }
+        disconnected.setToggleState (false, juce::dontSendNotification);
+        if (! beginHardwareTake (levelCheck ? probe : stimulus.audio, routing))
         {
             message ("Choose valid send and return channels for the active audio device.");
             return;
         }
-        take.setSize (0, 0);
+        takeMode = levelCheck ? TakeMode::level : TakeMode::training;
+        if (levelCheck)
+        {
+            testedRouting = routing;
+            levelsPassed = false;
+        }
+        else
+        {
+            trainingRouting = routing;
+            take.setSize (0, 0);
+            savedTake = juce::File();
+        }
         lastState = State::recording;
         progressValue = 0.0;
-        message ("Step 1 of 2. Playing the test signal and recording your gear.");
+        message (levelCheck ? "Checking the hardware return level." : "Step 1 of 2. Playing the test signal and recording your gear.");
         updateControls();
     }
 
@@ -4909,11 +5091,17 @@ private:
 
     void startTraining (const juce::File& folder)
     {
-        trainerLog = folder.getChildFile ("training.log");
-        trainedModel = juce::File();
+        const auto run = folder.getNonexistentChildFile ("Training", {}, false);
+        if (const auto result = run.createDirectory(); result.failed())
+        {
+            message (result.getErrorMessage());
+            return;
+        }
+        trainerLog = run.getChildFile ("training.log");
+        lastTrainingPhase.clear();
         trainerCancelled = false;
         if (! trainer.start ({ NAMLocalTrainer::interpreter().getFullPathName(), "-I", "-u", "-c",
-                               NAMLocalTrainer::trainingCode, folder.getFullPathName() }, 0))
+                               NAMLocalTrainer::trainingCode, folder.getFullPathName(), run.getFullPathName() }, 0))
         {
             message ("Could not start the local NAM trainer.");
             return;
@@ -4925,11 +5113,33 @@ private:
 
     void pollTrainer()
     {
-        if (trainerTask == TrainerTask::idle)
+        if (trainerTask == TrainerTask::idle || trainerTask == TrainerTask::verifyModel || trainerTask == TrainerTask::compare)
             return;
         if (trainer.isRunning())
         {
             log.setEnabled (trainerLog.existsAsFile());
+            if (trainerTask == TrainerTask::training)
+            {
+                auto phase = trainerLog.getSiblingFile ("phase").loadFileAsString().trim();
+                juce::FileInputStream stream (trainerLog);
+                if (stream.openedOk())
+                {
+                    stream.setPosition (juce::jmax (juce::int64 { 0 }, stream.getTotalLength() - 4096));
+                    const auto tail = stream.readEntireStreamAsString();
+                    const auto epoch = tail.lastIndexOf ("Epoch ");
+                    if (epoch >= 0)
+                    {
+                        const auto number = tail.substring (epoch + 6).initialSectionContainingOnly ("0123456789");
+                        if (number.isNotEmpty())
+                            phase += " Epoch " + juce::String (number.getIntValue() + 1) + " of 100.";
+                    }
+                }
+                if (phase.isNotEmpty() && phase != lastTrainingPhase)
+                {
+                    lastTrainingPhase = phase;
+                    message (phase);
+                }
+            }
             return;
         }
         const auto task = std::exchange (trainerTask, TrainerTask::idle);
@@ -4953,19 +5163,419 @@ private:
             if (trainerCancelled)
                 message ("Training cancelled. The recorded WAV files are still saved.");
             else if (exitCode != 0 || ! model.existsAsFile())
-                message ("Training failed. Open the log for the NAM trainer's checks and details.");
+            {
+                juce::StringArray lines;
+                lines.addLines (trainerLog.loadFileAsString().getLastCharacters (2048));
+                juce::String reason;
+                for (const auto& line : lines)
+                    if (line.startsWith ("RuntimeError:") || line.startsWith ("ValueError:"))
+                        reason = line.fromFirstOccurrenceOf (":", false, false).trim();
+                message (reason.isEmpty() ? "Training failed. Open the log for details." : reason);
+            }
             else
             {
-                trainedModel = model;
-                message ("Saved Capture.nam in " + model.getParentDirectory().getFileName()
-                         + ". Select Use in Amp A to load it.");
+                verifyModel (model);
             }
         }
         updateControls();
     }
 
+    HardwareRouting currentRouting() const
+    {
+        return { returnInput.getSelectedId() - 1, send.getSelectedId() - 1,
+                 juce::Decibels::decibelsToGain (static_cast<float> (level.getValue())) };
+    }
+
+    bool beginHardwareTake (const juce::AudioBuffer<float>& signal, HardwareRouting routing, bool sendSignal = true)
+    {
+        return session.start (signal, routing.input, routing.output, routing.sendGain, processor.getSampleRate(),
+                              processor.getTotalNumInputChannels(), processor.getTotalNumOutputChannels(), sendSignal);
+    }
+
+    void verifyModel (const juce::File& file)
+    {
+        constexpr int length = NAMCaptureSession::sampleRate;
+        auto input = std::make_shared<juce::AudioBuffer<float>> (1, length);
+        input->clear();
+        const auto offset = juce::jmin (15 * length, juce::jmax (0, stimulus.audio.getNumSamples() - length));
+        input->copyFrom (0, 0, stimulus.audio, 0, offset, juce::jmin (length, stimulus.audio.getNumSamples() - offset));
+        trainerTask = TrainerTask::verifyModel;
+        progressValue = -1.0;
+        message ("Checking the model in the NAMplified engine.");
+        const auto routing = trainingRouting;
+        const juce::Component::SafePointer<NAMCaptureDialog> safe (this);
+        if (! juce::Thread::launch ([safe, input, file, routing]
+        {
+            juce::AudioBuffer<float> output;
+            NAMCaptureComparison::Latency latency;
+            auto checked = NAMCaptureComparison::readLatency (file, latency);
+            if (checked.wasOk())
+                checked = NAMplifiedAudioProcessor::renderCaptureModel (file, *input, output);
+            juce::MessageManager::callAsync ([safe, file, checked, latency, routing]
+            {
+                if (safe == nullptr) return;
+                safe->trainerTask = TrainerTask::idle;
+                safe->progressValue = 1.0;
+                if (checked.wasOk())
+                {
+                    safe->trainedModel = file;
+                    safe->modelRouting = routing;
+                    safe->measuredLatency = latency;
+                    safe->clearListening();
+                    safe->message ("Model verified. Record or load a DI to compare it, or select Use in Rig.");
+                }
+                else
+                    safe->message (checked.getErrorMessage());
+                safe->updateControls();
+            });
+        }))
+        {
+            trainerTask = TrainerTask::idle;
+            message ("Could not start model verification.");
+        }
+    }
+
+    void clearListening()
+    {
+        session.stopComparison();
+        comparisonLength = 0;
+        passages.clear();
+        blindActive = blindSwapped = false;
+        blind.setButtonText ("Blind A/B");
+        activeSide = 0;
+        listenA.setToggleState (false, juce::dontSendNotification);
+        listenB.setToggleState (false, juce::dontSendNotification);
+    }
+
+    void acceptDI (juce::AudioBuffer<float> input)
+    {
+        const auto peak = input.getNumSamples() > 0 ? input.getMagnitude (0, input.getNumSamples()) : 0.0f;
+        if (peak < 0.001f || peak >= 0.999f)
+        {
+            message (peak < 0.001f ? "No DI signal detected." : "DI clipped. Reduce the input gain and try again.");
+            return;
+        }
+        di = std::move (input);
+        retainedHardware.setSize (0, 0);
+        clearListening();
+        message ("DI ready. Keep the hardware connected and select Find differences.");
+    }
+
+    void chooseDI()
+    {
+        chooseComparisonFile ("Choose a short mono 48 kHz guitar DI", "*.wav", [this] (const juce::File& file)
+        {
+            juce::AudioBuffer<float> input;
+            const auto result = NAMCaptureReference::readWav (file, NAMCaptureReference::maxDISeconds, input);
+            if (result.wasOk())
+                acceptDI (std::move (input));
+            else
+                message (result.getErrorMessage());
+        });
+    }
+
+    void chooseComparisonFile (const juce::String& title, const juce::String& pattern,
+                               std::function<void (const juce::File&)> action)
+    {
+        chooser = std::make_unique<juce::FileChooser> (title,
+            savedTake.isDirectory() ? savedTake : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), pattern);
+        choosing = true;
+        updateControls();
+        const juce::Component::SafePointer<NAMCaptureDialog> safe (this);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [safe, action = std::move (action)] (const juce::FileChooser& selected)
+            {
+                if (safe == nullptr) return;
+                safe->choosing = false;
+                if (selected.getResult().existsAsFile())
+                    action (selected.getResult());
+                safe->updateControls();
+            });
+    }
+
+    void toggleDI()
+    {
+        if (session.getState() == State::recording && takeMode == TakeMode::di)
+        {
+            session.finishInputRecording();
+            return;
+        }
+        if (const auto audioStatus = processor.getAudioStatus(); audioStatus.isNotEmpty())
+        {
+            message (audioStatus);
+            return;
+        }
+        juce::AudioBuffer<float> silence (1, NAMCaptureReference::maxDISeconds * NAMCaptureSession::sampleRate);
+        silence.clear();
+        if (! beginHardwareTake (silence, { diInput.getSelectedId() - 1, -1, 1.0f }, false))
+        {
+            message ("Choose the guitar input and set the audio interface to 48 kHz.");
+            return;
+        }
+        takeMode = TakeMode::di;
+        lastState = State::recording;
+        message ("Recording dry guitar. Play a riff, then click Finish DI.");
+        updateControls();
+    }
+
+    void compareTake()
+    {
+        if (retainedHardware.getNumSamples() > 0)
+        {
+            renderComparison (trainedModel, measuredLatency, modelRouting, false);
+            return;
+        }
+        if (const auto audioStatus = processor.getAudioStatus(); audioStatus.isNotEmpty())
+        {
+            message (audioStatus);
+            return;
+        }
+        juce::AudioBuffer<float> stimulusForHardware (
+            1, di.getNumSamples() + measuredLatency.hardware + NAMCaptureSession::sampleRate);
+        stimulusForHardware.clear();
+        stimulusForHardware.copyFrom (0, 0, di, 0, 0, di.getNumSamples());
+        const auto routing = currentRouting();
+        if (routing.input != modelRouting.input || routing.output != modelRouting.output)
+        {
+            message ("Select the same interface output and return used for the original capture.");
+            return;
+        }
+        disconnected.setToggleState (false, juce::dontSendNotification);
+        if (! beginHardwareTake (stimulusForHardware, modelRouting))
+        {
+            message ("The capture interface must be available at 48 kHz.");
+            return;
+        }
+        takeMode = TakeMode::hardware;
+        lastState = State::recording;
+        message ("Reamping your DI through the hardware at the original send level.");
+        updateControls();
+    }
+
+    void finishComparisonTake (juce::AudioBuffer<float> recorded)
+    {
+        if (takeMode == TakeMode::di)
+        {
+            acceptDI (std::move (recorded));
+            return;
+        }
+
+        const auto peak = recorded.getNumSamples() > 0 ? recorded.getMagnitude (0, recorded.getNumSamples()) : 0.0f;
+        if (peak < 0.001f || peak >= 0.999f)
+        {
+            message (peak < 0.001f ? "The hardware return is almost silent." : "The hardware return clipped.");
+            return;
+        }
+        retainedHardware = std::move (recorded);
+        renderComparison (trainedModel, measuredLatency, modelRouting, false);
+    }
+
+    void renderComparison (const juce::File& model, NAMCaptureComparison::Latency latency, HardwareRouting routing,
+                           bool openingSaved)
+    {
+        auto dry = std::make_shared<juce::AudioBuffer<float>>();
+        dry->makeCopyOf (di);
+        auto hardware = std::make_shared<juce::AudioBuffer<float>>();
+        hardware->makeCopyOf (retainedHardware);
+        const auto folder = model.getParentDirectory().getNonexistentChildFile ("Comparison", {}, false);
+        trainerTask = TrainerTask::compare;
+        progressValue = -1.0;
+        clearListening();
+        message ("Rendering the same DI through the NAM model and finding differences.");
+        const juce::Component::SafePointer<NAMCaptureDialog> safe (this);
+        if (! juce::Thread::launch ([safe, model, folder, dry, hardware, latency, routing, openingSaved]
+        {
+            auto result = openingSaved ? juce::Result::ok() : NAMCaptureReference::save (folder, model, *dry, *hardware, latency, routing);
+            auto analysis = std::make_shared<NAMCaptureComparison::Analysis>();
+            if (result.wasOk())
+            {
+                juce::AudioBuffer<float> padded (1, hardware->getNumSamples());
+                padded.clear();
+                if (dry->getNumSamples() > padded.getNumSamples())
+                    result = juce::Result::fail ("The hardware return is shorter than the DI.");
+                else
+                {
+                    padded.copyFrom (0, 0, *dry, 0, 0, dry->getNumSamples());
+                    juce::AudioBuffer<float> rendered;
+                    result = NAMplifiedAudioProcessor::renderCaptureModel (model, padded, rendered);
+                    if (result.wasOk())
+                    {
+                        *analysis = NAMCaptureComparison::analyse (*hardware, rendered, latency.hardware, latency.model,
+                                                                   NAMCaptureSession::sampleRate);
+                        if (analysis->hardware.getNumSamples() == 0)
+                            result = juce::Result::fail ("The comparison could not be aligned.");
+                    }
+                }
+            }
+            juce::MessageManager::callAsync ([safe, result, analysis, model, latency, routing, openingSaved]
+            {
+                if (safe == nullptr) return;
+                safe->trainerTask = TrainerTask::idle;
+                safe->progressValue = 1.0;
+                if (result.wasOk())
+                {
+                    if (openingSaved)
+                    {
+                        safe->trainedModel = model;
+                        safe->measuredLatency = latency;
+                        safe->modelRouting = routing;
+                    }
+                    safe->comparisonLength = analysis->hardware.getNumSamples();
+                    safe->passages = std::move (analysis->passages);
+                    const auto peak = juce::jmax (analysis->hardware.getMagnitude (0, safe->comparisonLength),
+                                                  analysis->model.getMagnitude (0, safe->comparisonLength));
+                    if (peak > 0.95f)
+                    {
+                        analysis->hardware.applyGain (0.95f / peak);
+                        analysis->model.applyGain (0.95f / peak);
+                    }
+                    safe->session.setComparison (std::move (analysis->hardware), std::move (analysis->model));
+                    safe->message (safe->passages.empty()
+                        ? "No pronounced difference detected. Disconnect the capture send, then select Full take."
+                        : "Disconnect the capture send, then click a marked time to hear that passage.");
+                }
+                else
+                    safe->message (result.getErrorMessage());
+                safe->updateControls();
+            });
+        }))
+        {
+            trainerTask = TrainerTask::idle;
+            message ("Could not start the comparison renderer.");
+        }
+    }
+
+    void chooseComparison()
+    {
+        chooseComparisonFile ("Open a saved Comparison.json", "*.json", [this] (const juce::File& manifest)
+        {
+            NAMCaptureReference::Comparison reference;
+            if (const auto result = NAMCaptureReference::read (manifest, reference); result.failed())
+            {
+                message (result.getErrorMessage());
+                return;
+            }
+            di = std::move (reference.dry);
+            retainedHardware = std::move (reference.hardware);
+            renderComparison (reference.model, reference.latency, reference.routing, true);
+        });
+    }
+
+    void listen (int start, int end, bool loop)
+    {
+        if (! disconnected.getToggleState())
+        {
+            message ("Disconnect the hardware send and confirm before listening.");
+            return;
+        }
+        if (processor.getSampleRate() != NAMCaptureSession::sampleRate)
+        {
+            message ("Set the interface to 48 kHz to listen to the comparison.");
+            return;
+        }
+        chooseSide (activeSide);
+        session.beginComparison (start, end, loop);
+    }
+
+    void loopHit (int index)
+    {
+        if (! juce::isPositiveAndBelow (index, static_cast<int> (passages.size())))
+            return;
+        constexpr int rate = NAMCaptureSession::sampleRate;
+        const auto sample = passages[static_cast<size_t> (index)].sample;
+        listen (juce::jmax (0, sample - rate / 3), juce::jmin (comparisonLength, sample + rate / 2), true);
+    }
+
+    void chooseSide (int side)
+    {
+        activeSide = side;
+        session.selectComparisonSource (blindSwapped ? 1 - side : side);
+        listenA.setToggleState (side == 0, juce::dontSendNotification);
+        listenB.setToggleState (side == 1, juce::dontSendNotification);
+        message (blindActive ? (side == 0 ? "Listening to A." : "Listening to B.")
+                             : (side == (blindSwapped ? 1 : 0) ? "Listening to the hardware." : "Listening to the NAM model."));
+    }
+
+    void toggleBlind()
+    {
+        if (blindActive)
+        {
+            blindActive = false;
+            blind.setButtonText ("Blind A/B");
+            message (blindSwapped ? "A was the NAM model. B was the hardware." : "A was the hardware. B was the NAM model.");
+        }
+        else
+        {
+            blindActive = true;
+            blindSwapped = juce::Random::getSystemRandom().nextBool();
+            blind.setButtonText ("Reveal");
+            if (! passages.empty())
+                loopHit (0);
+            else
+                listen (0, comparisonLength, false);
+        }
+    }
+
+    juce::String modelName() const
+    {
+        const auto name = juce::File::createLegalFileName (captureName.getText().trim()).trimCharactersAtStart (".");
+        return name.isNotEmpty() ? name : "NAM Capture";
+    }
+
+    void useInRig()
+    {
+        const auto folder = processor.getUserPresetLibraryDirectory().getChildFile ("Captures");
+        if (const auto result = folder.createDirectory(); result.failed())
+        {
+            message (result.getErrorMessage());
+            return;
+        }
+        const auto destination = folder.getNonexistentChildFile (modelName(), ".nam", false);
+        if (! trainedModel.copyFileTo (destination))
+        {
+            message ("Could not save the model to the capture library.");
+            return;
+        }
+        const auto slot = ampSlot.getSelectedId() - 1;
+        processor.loadNAMCapture (slot, destination);
+        if (auto* enabled = processor.parameters.getParameter ("amp" + juce::String (slot + 1) + "On"))
+            enabled->setValueNotifyingHost (1.0f);
+        session.stopComparison();
+        dismiss();
+    }
+
+    void chooseModelExport()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Export the NAM model",
+            juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (modelName() + ".nam"), "*.nam");
+        choosing = true;
+        updateControls();
+        const juce::Component::SafePointer<NAMCaptureDialog> safe (this);
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+            [safe] (const juce::FileChooser& selected)
+            {
+                if (safe == nullptr) return;
+                safe->choosing = false;
+                if (selected.getResult() != juce::File())
+                {
+                    const auto target = selected.getResult().withFileExtension (".nam");
+                    safe->message (target == safe->trainedModel || safe->trainedModel.copyFileTo (target)
+                        ? "Model saved." : "Could not export the model.");
+                }
+                safe->updateControls();
+            });
+    }
+
     void chooseExportFolder (bool runTraining)
     {
+        if (runTraining && savedTake.getChildFile ("input.wav").existsAsFile()
+            && savedTake.getChildFile ("output.wav").existsAsFile())
+        {
+            startTraining (savedTake);
+            updateControls();
+            return;
+        }
         chooser = std::make_unique<juce::FileChooser> ("Choose a folder for the NAM training files",
             juce::File::getSpecialLocation (juce::File::userDocumentsDirectory));
         choosing = true;
@@ -4984,7 +5594,10 @@ private:
                     if (result.failed())
                         safe->message (result.getErrorMessage());
                     else if (runTraining)
+                    {
+                        safe->savedTake = destination;
                         safe->startTraining (destination);
+                    }
                     else
                         safe->message ("Saved input.wav and output.wav in " + destination.getFileName() + ".");
                 }
@@ -5006,19 +5619,38 @@ private:
         if (current == State::complete)
         {
             progressValue = 1.0;
-            take = session.takeRecording();
-            const auto peak = take.getMagnitude (0, take.getNumSamples());
+            auto recorded = session.takeRecording();
+            if (takeMode == TakeMode::di || takeMode == TakeMode::hardware)
+            {
+                finishComparisonTake (std::move (recorded));
+                updateControls();
+                return;
+            }
+            const auto peak = recorded.getMagnitude (0, recorded.getNumSamples());
+            if (takeMode == TakeMode::training)
+            {
+                if (peak >= 0.001f && peak < 0.999f)
+                    take = std::move (recorded);
+                else
+                    take.setSize (0, 0);
+            }
             const auto levelText = "Return peak: " + juce::String (juce::Decibels::gainToDecibels (peak), 1) + " dBFS.";
             if (peak >= 0.999f)
                 message (levelText + " The return may be clipped. Lower the interface input gain and capture again.");
             else if (peak < 0.001f)
                 message ("Almost no return signal. Check the connections and the selected return channel.");
+            else if (takeMode == TakeMode::level)
+            {
+                levelsPassed = true;
+                message (levelText + " Signal detected. Keep these levels for the capture.");
+            }
             else
                 message (levelText + (trainerReady() ? " Recording complete. Select Train model to create your .nam file."
                                                       : " Recording complete. Select Set up trainer to enable training."));
         }
         else if (current == State::interrupted)
         {
+            levelsPassed = false;
             progressValue = 0.0;
             message ("The audio device changed or stopped. Check the audio settings and try again.");
         }
@@ -5031,10 +5663,13 @@ private:
         const auto editable = ! capturing && ! choosing && trainerTask == TrainerTask::idle;
         for (auto* control : std::initializer_list<juce::Component*> { &load, &send, &returnInput, &level })
             control->setEnabled (editable);
-        send.setItemEnabled (2, processor.getTotalNumOutputChannels() > 1);
-        returnInput.setItemEnabled (2, processor.getTotalNumInputChannels() > 1);
+        if (editable)
+            refreshChannels();
+        const auto channelsReady = send.getSelectedId() != 0 && returnInput.getSelectedId() != 0;
         load.setEnabled (editable && ! loadingOfficial);
-        record.setEnabled (editable && ! loadingOfficial && stimulus.audio.getNumSamples() > 0);
+        importPair.setEnabled (editable && ! loadingOfficial);
+        record.setEnabled (editable && channelsReady && ! loadingOfficial && stimulus.audio.getNumSamples() > 0);
+        testLevel.setEnabled (editable && channelsReady && ! loadingOfficial);
         cancel.setEnabled (capturing || trainerTask == TrainerTask::training);
         save.setEnabled (editable && take.getNumSamples() > 0);
         const auto ready = trainerReady();
@@ -5042,7 +5677,29 @@ private:
         setup.setVisible (! ready);
         setup.setEnabled (editable && ! loadingOfficial);
         log.setEnabled (trainerLog.existsAsFile());
-        useModel.setEnabled (editable && trainedModel.existsAsFile());
+        const auto modelReady = trainedModel.existsAsFile();
+        const auto safeToPlay = disconnected.getToggleState();
+        disconnected.setEnabled (editable && modelReady);
+        useModel.setEnabled (editable && modelReady && safeToPlay);
+        exportModel.setEnabled (editable && modelReady);
+        captureName.setEnabled (editable && modelReady);
+        ampSlot.setEnabled (editable && modelReady);
+        openComparison.setEnabled (editable);
+        loadDI.setEnabled (editable && modelReady);
+        diInput.setEnabled (editable && modelReady);
+        recordDI.setButtonText (capturing && takeMode == TakeMode::di ? "Finish DI" : "Record DI");
+        recordDI.setEnabled ((editable && modelReady && diInput.getSelectedId() != 0)
+                             || (capturing && takeMode == TakeMode::di));
+        findDifferences.setEnabled (editable && modelReady && di.getNumSamples() > 0);
+        for (auto* button : { &listenA, &listenB, &blind, &fullTake, &stopListening })
+            button->setEnabled (editable && safeToPlay && comparisonLength > 0);
+        for (size_t i = 0; i < hits.size(); ++i)
+        {
+            hits[i].setEnabled (editable && safeToPlay && i < passages.size());
+            hits[i].setButtonText (i < passages.size()
+                ? juce::String (passages[i].sample / static_cast<double> (NAMCaptureSession::sampleRate), 2) + " s"
+                : "Hit " + juce::String (static_cast<int> (i) + 1));
+        }
         close.setEnabled (! choosing && trainerTask == TrainerTask::idle);
     }
 
@@ -5054,18 +5711,36 @@ private:
     double progressValue = 0.0;
     juce::ProgressBar progressBar { progressValue };
     bool choosing = false, trainerCancelled = false, loadingOfficial = false;
+    bool blindActive = false, blindSwapped = false;
+    int activeSide = 0, comparisonLength = 0;
+    TakeMode takeMode = TakeMode::training;
+    HardwareRouting trainingRouting, modelRouting, testedRouting;
+    bool levelsPassed = false;
+    NAMCaptureComparison::Latency measuredLatency;
+    juce::AudioBuffer<float> di, retainedHardware;
+    std::vector<NAMCaptureComparison::Passage> passages;
     TrainerTask trainerTask = TrainerTask::idle;
     juce::ChildProcess trainer;
-    juce::File trainerLog, trainedModel;
+    juce::File trainerLog, trainedModel, savedTake;
+    juce::String lastTrainingPhase;
     juce::Slider level;
-    juce::ComboBox send, returnInput;
-    juce::Label muteStatus, instructions, trainingHint, routingHint, safety, status, source, sendLabel, returnLabel, levelLabel, exitHint;
+    juce::ComboBox send, returnInput, diInput, ampSlot;
+    juce::TextEditor captureName;
+    juce::ToggleButton disconnected { "Send disconnected" };
+    juce::Label muteStatus, comparisonHint, instructions, trainingHint, routingHint, safety, status, routingPreview;
+    juce::Label source, sendLabel, returnLabel, levelLabel, exitHint;
     juce::HyperlinkButton help { "NAM Trainer Guide",
         juce::URL ("https://neural-amp-modeler.readthedocs.io/en/latest/tutorials/gui.html") };
     juce::TextButton load { "Choose other WAV" }, record { "Start capture" }, cancel { "Cancel" };
-    juce::TextButton save { "Export WAV pair" }, close { "Close" };
+    juce::TextButton save { "Export WAV pair" }, close { "Close" }, testLevel { "Test levels" };
+    juce::TextButton loadDI { "Load DI" }, recordDI { "Record DI" }, findDifferences { "Find differences" };
+    juce::TextButton openComparison { "Open comparison" }, exportModel { "Export NAM" };
+    juce::TextButton listenA { "Listen A" }, listenB { "Listen B" }, blind { "Blind A/B" };
+    juce::TextButton fullTake { "Full take" }, stopListening { "Stop" };
+    std::array<juce::TextButton, 3> hits;
+    juce::TextButton importPair { "Import WAV pair" };
     juce::TextButton train { "Train model" }, setup { "Set up trainer" };
-    juce::TextButton log { "Open log" }, useModel { "Use in Amp A" };
+    juce::TextButton log { "Open log" }, useModel { "Use in Rig" };
     std::unique_ptr<juce::FileChooser> chooser;
 };
 

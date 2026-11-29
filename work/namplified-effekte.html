@@ -1,0 +1,62 @@
+<style>
+  #namplified-effects-110 {
+    --rule: color-mix(in srgb, var(--foreground) 24%, transparent);
+    --signal: var(--viz-series-1, var(--green));
+    display: grid;
+    gap: calc(var(--font-size-base) * 1.15);
+  }
+  #namplified-effects-110 .effects-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: calc(var(--font-size-base) * 1.45);
+    row-gap: calc(var(--font-size-base) * 1.25);
+  }
+  #namplified-effects-110 article { min-width: 0; display: grid; align-content: start; gap: .45em; }
+  #namplified-effects-110 svg { display: block; width: 100%; height: auto; color: var(--signal); }
+  #namplified-effects-110 .gridline { stroke: var(--rule); stroke-width: 1; }
+  #namplified-effects-110 .axis { display: flex; justify-content: space-between; gap: .5em; color: var(--muted-foreground); }
+  #namplified-effects-110 .mode { color: var(--muted-foreground); }
+  @media (max-width: 650px) {
+    #namplified-effects-110 .effects-list { grid-template-columns: 1fr; }
+    #namplified-effects-110 svg { max-height: 112px; }
+  }
+</style>
+
+<section id="namplified-effects-110" aria-label="Drei Effekte aus NAMplified 1.1.0">
+  <h2>Delay, Reverb &amp; Chorus in NAMplified 1.1.0</h2>
+  <div class="effects-list">
+    <article aria-labelledby="namplified-delay">
+      <svg viewBox="0 0 300 116" role="img" aria-label="Ein Anschlag, gefolgt von drei immer leiseren Wiederholungen im gleichen Abstand">
+        <path class="gridline" d="M0 58H300 M16 14V102M83 14V102M150 14V102M217 14V102M284 14V102" fill="none"/>
+        <path d="M0 58H16l4-12 5 40 5-57 5 55 5-38 5 24 5-18 4 8 5-2h24l4-8 5 27 5-38 5 37 5-26 5 17 5-11 5 6 4-4h24l4-5 5 18 5-25 5 24 5-17 5 11 5-7 5 3 4-2h24l4-3 5 11 5-16 5 15 5-10 5 7 5-5 5 2 4-1h37" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+      </svg>
+      <div class="axis text-small"><span>Anschlag</span><span>Zeit →</span></div>
+      <h3 id="namplified-delay">Delay</h3>
+      <p>Setzt einzelne Echos hinter deine Lead-Phrase.</p>
+      <p class="mode text-small">Digital · Analog · Ping-Pong</p>
+    </article>
+    <article aria-labelledby="namplified-reverb">
+      <svg viewBox="0 0 300 116" role="img" aria-label="Nach dem Anschlag folgen frühe Reflexionen und eine dichte, leiser werdende Hallfahne">
+        <path class="gridline" d="M0 58H300 M16 14V102M83 14V102M150 14V102M217 14V102M284 14V102" fill="none"/>
+        <path d="M15 58L20 19 24 84 28 43 33 61 38 57 45 58" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M49 58L54 43 58 71 62 35 66 78 70 42 74 82 78 31 82 78 86 40 90 77 94 34 98 79 102 43 106 72 110 41 114 75 118 45 122 73 126 49 130 70 134 46 138 71 142 50 146 65 150 48 154 69 158 49 162 65 166 51 170 66 174 51 178 64 182 52 186 63 190 53 194 62 198 54 202 63 206 55 210 62 214 54 218 61 222 55 226 60 230 56 234 60 238 56 242 60 246 57 250 59 254 56 258 59 262 57 266 59 270 57 274 59 278 58H300" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+      </svg>
+      <div class="axis text-small"><span>Anschlag</span><span>Zeit →</span></div>
+      <h3 id="namplified-reverb">Reverb</h3>
+      <p>Lässt Akkorde vom kurzen Raum bis zur langen Hallfahne ausklingen.</p>
+      <p class="mode text-small">Room · Plate · Cloud · Eigene IR</p>
+    </article>
+    <article aria-labelledby="namplified-chorus">
+      <svg viewBox="0 0 300 116" role="img" aria-label="Zwei zeitlich modulierte Stimmen bewegen sich unterschiedlich auf dem linken und rechten Stereokanal">
+        <path class="gridline" d="M0 38H300 M0 78H300 M16 14V102M83 14V102M150 14V102M217 14V102M284 14V102" fill="none"/>
+        <path d="M0 38C25 12 50 12 75 38S125 64 150 38s50-26 75 0 50 26 75 0" fill="none" stroke="currentColor" stroke-width="2.2"/>
+        <path d="M0 78C25 104 50 104 75 78s50-26 75 0 50 26 75 0 50-26 75 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="5 4"/>
+      </svg>
+      <div class="axis text-small"><span>Links / rechts</span><span>Zeit →</span></div>
+      <h3 id="namplified-chorus">Stereo Chorus</h3>
+      <p>Gibt Clean-Parts Bewegung und Breite im Stereo-Bild.</p>
+      <p class="mode text-small">Classic · Advanced TakeCare</p>
+    </article>
+  </div>
+  <p class="text-small text-muted">Schematische Darstellungen</p>
+</section>

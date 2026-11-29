@@ -93,6 +93,8 @@ public:
     juce::StringArray getUserPresetNames() const;
     juce::File getUserPresetLibraryDirectory() const;
     NAMCaptureSession& getCaptureSession() noexcept { return hardwareCapture; }
+    static juce::Result renderCaptureModel (const juce::File& file, const juce::AudioBuffer<float>& input,
+                                           juce::AudioBuffer<float>& output);
     bool startDIRecording (double sampleRate);
     bool isDIRecording() const noexcept { return recordingActive.load(); }
     int stopDIRecording (juce::AudioBuffer<float>& destination);
@@ -146,6 +148,9 @@ public:
     void showAudioSettings() { if (audioSettingsCallback) audioSettingsCallback(); }
     void setAudioStatusCallback (std::function<juce::String()> callback) { audioStatusCallback = std::move (callback); }
     juce::String getAudioStatus() const { return audioStatusCallback ? audioStatusCallback() : juce::String(); }
+    using CaptureChannels = std::pair<juce::StringArray, juce::StringArray>;
+    void setCaptureChannelsCallback (std::function<CaptureChannels()> callback) { captureChannelsCallback = std::move (callback); }
+    CaptureChannels getCaptureChannels() const { return captureChannelsCallback ? captureChannelsCallback() : CaptureChannels {}; }
 
 
     //==============================================================================
@@ -258,6 +263,7 @@ private:
     std::atomic<bool> centeredInput { false };
     std::function<void()> audioSettingsCallback;
     std::function<juce::String()> audioStatusCallback;
+    std::function<CaptureChannels()> captureChannelsCallback;
 
     std::array<float, 2> gateEnvelope {};
     std::array<float, 2> gateGain { 1.0f, 1.0f };
