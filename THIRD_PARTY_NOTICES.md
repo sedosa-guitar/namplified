@@ -32,6 +32,13 @@ The library is available under GPL-2.0-or-later. See the pinned upstream
 [`COPYING`](https://github.com/breakfastquay/rubberband/blob/v4.0.0/COPYING)
 for the license text.
 
+## Signalsmith Stretch and Signalsmith Linear
+
+The low-latency pitch shifter uses Signalsmith Stretch and its Signalsmith
+Linear dependency. Both are distributed under the MIT License. See the pinned
+[Signalsmith Stretch notice](https://github.com/Signalsmith-Audio/signalsmith-stretch/blob/88061fd4eda56a2353c5d65c74aa3f4ccf76f9da/LICENSE.txt)
+and [Signalsmith Linear notice](https://github.com/Signalsmith-Audio/linear/blob/7bb1c8f36794d6980080ce817c91f8da8fe56a66/LICENSE.txt).
+
 ## Bundled Python runtime
 
 The Apple Silicon standalone includes the unmodified

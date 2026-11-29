@@ -67,3 +67,74 @@ and 21 ms, respectively. Rubber Band measured 58 ms on both clips by the
 same method. Correlation was weak, especially on the open chords, so these
 are rough envelope delays. The recordings do not establish subjective
 quality or DAW latency.
+
+## Live downshift in V2
+
+The signal path centers the configured guitar input before pitch processing.
+Input trim, pre-effects, NAM amps, cabinet processing and post-effects follow
+the shifter. The −1 and −2 semitone settings use Signalsmith time compression
+followed by interpolation at the exact pitch ratio. The spectral window is
+1,664 samples and its hop is 416 samples at 48 kHz. Direct spectral bin mapping
+was rejected after it detuned a steady note. Shorter time-compression windows
+separated attacks well but weakened chord and interval spectra. The 1,664-sample
+window preserved those spectra better. Rubber Band still handles other shifted
+intervals. Zero semitones bypasses the shifter. The existing `pitchSemitones`
+parameter retains its ID, version, range, and step size.
+
+### Release measurements at 48 kHz
+
+Apple Silicon, arm64 Release with `-O3`, same machine and fixed input files.
+Callback figures are medians across the six guitar fixtures. They include the
+bypassed rig and output stage. Amp rendering is excluded from the callback
+timings.
+
+| Shift | Host delay before | Host delay after | Mean at 64 samples, before → after | Mean at 128 samples, before → after |
+| --- | ---: | ---: | ---: | ---: |
+| −1 | 2,686 samples / 55.96 ms | 1,717 samples / 35.77 ms | 30.64 → 9.36 µs | 59.78 → 17.47 µs |
+| −2 | 2,783 samples / 57.98 ms | 1,769 samples / 36.85 ms | 30.83 → 8.74 µs | 59.80 → 14.95 µs |
+
+The synthetic burst check found 1,664 and 1,792 samples by envelope
+correlation with 32-sample resolution. The automated latency check repeats
+the comparison at 64 and 128 samples per callback and requires agreement
+within 64 samples. A spectral window can still spread or move individual
+attacks within that alignment.
+
+On the edited low-note fixture, the gap RMS relative to the note RMS went
+from −49 to −68 dB at −1 and from −47 to −66 dB at −2. Through the fixed
+high-gain NAM rig, the gaps went from −8.3 to −15.4 dB at −1 and from −8.1
+to −12.1 dB at −2. Open-chord envelopes
+tracked the source better, but the −2 shifted-spectrum score fell from 0.987
+to 0.951. The edited two-note fixture showed a smaller spectrum change
+(0.993 to 0.979 at −2). The edited bend retained the expected frequency
+content but showed weaker envelope correlation. Listen for changes in
+attack shape and sustain on bends, and for less stable voicing on full
+chords. These are measurements from the fixtures. The live feel remains a
+hands-on listening check.
+
+### Reproduce the listening pairs
+
+Use mono 48 kHz DI fixtures or use the probe's resampler for a source at a
+different rate. The same fixture files and the same factory
+`JP2CP_Boosted_AmpCab.nam` are used for the original and new rendering.
+Open, power and single-note clips are CC0 recordings assembled by Pedal Sim
+from real FreePats guitar samples. Low-note staccato, two-note intervals and
+bends are edited from those recorded notes. The staccato fixture approximates
+a palm mute, and the bends are simulated by varying the note's playback rate.
+The latency burst is a synthetic sinusoid. No QC or Axe-Fx reference was
+available. [Pedal Sim sources and license](https://github.com/RPHeidrick/pedal-sim/tree/2d02c94d7c13bdfe3124296c6cac717aacb7d0ea/samples)
+
+```sh
+export CFFIXED_USER_HOME="$PWD/build/test-home"
+export NAM_PITCH_DI=/path/to/di
+export NAM_PITCH_RESULTS=/path/to/render-directory
+export NAM_PITCH_AMP="$PWD/Assets/Factory/NAM/JP2CP_Boosted_AmpCab.nam"
+build/NAMplifiedTests pitch_render "$CFFIXED_USER_HOME" > "$NAM_PITCH_RESULTS/metrics.csv"
+python3 Tests/PitchBlindPack.py /path/to/before /path/to/after /path/to/Blind-AB
+```
+
+For the baseline, use the renderer with the processor from commit
+`eefd9fe`. The probe keeps the always-on output limiter below its active
+range and compensates its fixed gain. It checks that bypass renders at unity
+before feeding the isolated pitch output to the amp. The blind pack trims
+reported latency and matches the whole-clip RMS separately for pitch and amp
+renders. Keep the separate answer key closed until after listening.

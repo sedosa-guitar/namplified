@@ -63,6 +63,18 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(RubberBand)
+FetchContent_Declare(SignalsmithStretch
+    GIT_REPOSITORY https://github.com/Signalsmith-Audio/signalsmith-stretch.git
+    GIT_TAG 88061fd4eda56a2353c5d65c74aa3f4ccf76f9da
+    GIT_SUBMODULES ""
+    SOURCE_SUBDIR namplified-header-only
+)
+FetchContent_Declare(SignalsmithLinear
+    GIT_REPOSITORY https://github.com/Signalsmith-Audio/linear.git
+    GIT_TAG 7bb1c8f36794d6980080ce817c91f8da8fe56a66
+    SOURCE_SUBDIR namplified-header-only
+)
+FetchContent_MakeAvailable(SignalsmithStretch SignalsmithLinear)
 add_library(namplified_rubberband STATIC "${rubberband_SOURCE_DIR}/single/RubberBandSingle.cpp")
 set_target_properties(namplified_rubberband PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(namplified_rubberband PUBLIC "${rubberband_SOURCE_DIR}")
@@ -127,6 +139,10 @@ if (APPLE)
 endif()
 
 juce_generate_juce_header(NAMplified)
+target_include_directories(NAMplified SYSTEM PRIVATE
+    "${signalsmithstretch_SOURCE_DIR}"
+    "${signalsmithlinear_SOURCE_DIR}/include"
+)
 
 juce_add_binary_data(NAMplifiedAssets
     SOURCES
