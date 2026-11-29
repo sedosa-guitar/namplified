@@ -528,6 +528,122 @@ void centeredCabTests (NAMplifiedAudioProcessor& processor, const juce::File& te
                  "A stereo cabinet IR with unequal channels must keep centered guitar equally loud on both outputs");
 }
 
+void leadEffectsTests (NAMplifiedAudioProcessor& processor)
+{
+    struct TempoHead final : juce::AudioPlayHead
+    {
+        PositionInfo position;
+        juce::Optional<PositionInfo> getPosition() const override { return position; }
+    };
+    TempoHead host;
+    host.position.setBpm (150.0);
+    processor.setPlayHead (&host);
+    set (processor, "outputMode", 0.0f);
+    for (const auto* id : { "gateOn", "compOn", "boostOn", "preEqOn", "postOn", "amp1On", "amp2On",
+                            "ir1On", "ir2On", "chorusOn", "looperOn", "reverbOn" })
+        set (processor, id, 0.0f);
+    set (processor, "outputGain", -12);
+    set (processor, "delayOn", 1);
+    set (processor, "delayLead", 1);
+    set (processor, "delayDivision", 2);
+    set (processor, "delayTime", 80);
+    set (processor, "delayMode", 2);
+    set (processor, "delayFeedback", 0.65f);
+    set (processor, "delayMix", 0.70f);
+    set (processor, "delayModulation", 0);
+    set (processor, "delayDuck", 0);
+
+    for (int rate : { 44100, 48000 })
+        for (int block : { 64, 128 })
+        {
+            processor.prepareToPlay (rate, block);
+            const int onset = rate / 4;
+            const int delay = juce::roundToInt (rate * 0.3);
+            const int length = rate * 2;
+            juce::AudioBuffer<float> output (2, length), buffer (2, block);
+            juce::MidiBuffer midi;
+            for (int offset = 0; offset < length; offset += block)
+            {
+                buffer.clear();
+                if (offset <= onset && onset < offset + block)
+                    for (int channel = 0; channel < 2; ++channel)
+                        buffer.setSample (channel, onset - offset, 0.5f);
+                processor.processBlock (buffer, midi);
+                for (int channel = 0; channel < 2; ++channel)
+                    output.copyFrom (channel, offset, buffer, channel, 0, juce::jmin (block, length - offset));
+            }
+            require (output.getMagnitude (0, onset + 16, delay - 32) < 0.00001f,
+                     "Host sync must avoid echo before the dotted eighth.");
+            require (std::abs (output.getSample (0, onset + delay)) > 0.07f
+                         && output.getMagnitude (1, onset + delay - 2, 5) < 0.00001f,
+                     "The first dotted eighth must arrive on the left at 150 BPM.");
+            require (output.getMagnitude (1, onset + 2 * delay - 1, 6) > 0.02f,
+                     "The next ping-pong repeat must arrive on the right.");
+        }
+    processor.setPlayHead (nullptr);
+
+    for (int rate : { 44100, 48000 })
+        for (int block : { 64, 128 })
+        {
+            LeadTimeEffects::StereoDelay delay;
+            LeadTimeEffects::StereoPlate plate;
+            delay.prepare (rate);
+            plate.prepare (rate);
+            LeadTimeEffects::StereoDelay::Settings d { 83.0f, 0.90f, 0.48f, 160.0f, 7300.0f,
+                                                       0.82f, -30.0f, 120.0f, 0.18f, true, true };
+            LeadTimeEffects::StereoPlate::Settings p { 1.0f, 0.47f, 27.0f, 0.43f, 1.0f,
+                                                       125.0f, 6700.0f, true };
+            juce::AudioBuffer<float> buffer (2, block);
+            float peak = 0.0f, bypassTail = 0.0f;
+            double early = 0.0, late = 0.0, side = 0.0, mid = 0.0;
+            for (int offset = 0; offset < rate * 11; offset += block)
+            {
+                buffer.clear();
+                if (offset < rate / 4)
+                {
+                    d.milliseconds = (offset / block) % 2 == 0 ? 83.0f : 239.0f;
+                    auto* left = buffer.getWritePointer (0);
+                    auto* right = buffer.getWritePointer (1);
+                    for (int i = 0; i < block; ++i)
+                        left[i] = right[i] = 0.22f * std::sin (0.03f * static_cast<float> (offset + i));
+                }
+                else
+                    d.enabled = p.enabled = false;
+                delay.process (buffer, 2, d);
+                plate.process (buffer, 2, p);
+                for (int i = 0; i < block; ++i)
+                {
+                    const auto a = buffer.getSample (0, i), b = buffer.getSample (1, i);
+                    require (std::isfinite (a) && std::isfinite (b), "Feedback output must stay finite.");
+                    peak = juce::jmax (peak, std::abs (a), std::abs (b));
+                    if (offset >= rate / 4 && offset < rate)
+                    {
+                        bypassTail = juce::jmax (bypassTail, std::abs (a), std::abs (b));
+                        mid += (a + b) * (a + b);
+                        side += (a - b) * (a - b);
+                        early += a * a + b * b;
+                    }
+                    if (offset >= rate * 8)
+                        late += a * a + b * b;
+                }
+            }
+            require (peak < 1.0f && bypassTail > 0.001f, "Automation and bypass should retain bounded tails.");
+            require (late < early * 0.012 && side > early * 0.005 && mid > early * 0.02,
+                     "The tail should decay, have stereo energy, and remain audible in mono.");
+        }
+
+    juce::StringArray missing;
+    require (processor.loadUserPreset ("Artist/Sedosa/Wide Lead", missing) && missing.isEmpty(),
+             "The Wide Lead preset must load with its factory capture.");
+    require (processor.parameters.getRawParameterValue ("delayLead")->load() > 0.5f
+                 && processor.parameters.getRawParameterValue ("plateLead")->load() > 0.5f,
+             "Wide Lead must select both new algorithms.");
+    require (processor.loadUserPreset ("Artist/Sedosa/JP2CP KOY Lead", missing)
+                 && processor.parameters.getRawParameterValue ("delayLead")->load() < 0.5f
+                 && processor.parameters.getRawParameterValue ("plateLead")->load() < 0.5f,
+             "Legacy presets must restore legacy engines after a new preset has been used.");
+}
+
 void delayTests (NAMplifiedAudioProcessor& processor)
 {
     set (processor, "delayOn", 1);
@@ -1163,6 +1279,7 @@ void comparisonApplyTests (NAMplifiedAudioProcessor& processor, const juce::File
              "Applying B should restore the enabled state of each slot");
 }
 
+#include "LeadEffectsProbe.h"
 #include "PitchRenderProbe.h"
 
 void livePitchLatencyTests (NAMplifiedAudioProcessor& processor)
@@ -1329,9 +1446,14 @@ int main (int argc, char** argv)
             else if (suite == "cab")
                 cabTests (*processor, testHome);
             else if (suite == "delay")
+            {
                 delayTests (*processor);
+                leadEffectsTests (*processor);
+            }
             else if (suite == "chorus")
                 chorusTests (*processor);
+            else if (suite == "lead_effects_render")
+                leadEffectsProbe (*processor);
             else if (suite == "pitch_render")
                 pitchRenderProbe (*processor);
             else if (suite == "pitch")

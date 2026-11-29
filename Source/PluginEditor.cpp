@@ -2229,7 +2229,9 @@ public:
                     comboAttachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
                         audioProcessor.parameters, control.id, *choice));
                 }
-                if (choice->getName() == "boostModel" || choice->getName() == "chorusMode")
+                if (choice->getName() == "boostModel" || choice->getName() == "chorusMode"
+                    || choice->getName() == "delayLead" || choice->getName() == "delayDivision"
+                    || choice->getName() == "reverbMode")
                     choice->addListener (this);
                 controlWidgets.push_back (choice.get());
                 controlIds.emplace_back (control.id);
@@ -2601,7 +2603,8 @@ private:
         if (box == nullptr)
             return;
         const auto id = box->getName();
-        if (id != "boostModel" && id != "chorusMode")
+        if (id != "boostModel" && id != "chorusMode" && id != "delayLead"
+            && id != "delayDivision" && id != "reverbMode")
             return;
         const juce::Component::SafePointer<StageCard> safeThis (this);
         juce::MessageManager::callAsync ([safeThis]
@@ -2817,6 +2820,18 @@ private:
     {
         if (index >= controlIds.size())
             return true;
+        const auto& controlId = controlIds[index];
+        if (stageName == "Delay")
+        {
+            const auto lead = audioProcessor.parameters.getRawParameterValue ("delayLead")->load() >= 0.5f;
+            if ((! lead && (controlId == "delayDivision" || controlId == "delayModulation"))
+                || (lead && (controlId == "delayType" || controlId == "delayTone"))
+                || (lead && controlId == "delayTime"
+                         && audioProcessor.parameters.getRawParameterValue ("delayDivision")->load() >= 0.5f))
+                return false;
+        }
+        if (controlId == "plateLead")
+            return juce::roundToInt (audioProcessor.parameters.getRawParameterValue ("reverbMode")->load()) == 1;
         if (stageName.startsWith ("NAM Profile"))
         {
             const auto prefix = "amp" + stageName.fromLastOccurrenceOf (" ", false, false);
@@ -2829,7 +2844,8 @@ private:
         {
             const auto& id = controlIds[index];
             if (stageName == "Delay")
-                return id == "delayPosition" || id == "delayType" || id == "delayMode"
+                return id == "delayPosition" || id == "delayLead" || id == "delayDivision"
+                    || id == "delayType" || id == "delayMode"
                     || id == "delayTime" || id == "delayFeedback" || id == "delayMix";
             return id == "reverbPosition" || id == "reverbMode" || id == "reverbPreDelay" || id == "reverbMix"
                 || (id == "reverbSize" && ! showsFileLoader());
@@ -4060,17 +4076,20 @@ public:
         addStage ("Delay", "delayOn",
                   {{ "delayTime", "Time (ms)" }, { "delayFeedback", "Feedback", true }, { "delayMix", "Mix", true },
                    { "delayPosition", "Position", false, effectPositions },
+                   { "delayLead", "Engine", false, juce::StringArray { "Classic", "Stereo Lead" } },
+                   { "delayDivision", "Tempo", false, juce::StringArray { "Free", "1/4", "Dotted 1/8", "1/8", "1/8 Triplet" } },
                    { "delayType", "Character", false, juce::StringArray { "Digital", "Analog" } },
                    { "delayMode", "Repeats", false, juce::StringArray { "Standard", "Ping Pong" } },
                    { "delayTone", "Tone (Hz)" },
                    { "delayHighPass", "High-Pass (Hz)" }, { "delayLowPass", "Low-Pass (Hz)" },
                    { "delayDuck", "Ducking", true }, { "delayDuckThreshold", "Duck Threshold (dB)" },
-                   { "delayDuckRelease", "Duck Release (ms)" }},
+                   { "delayDuckRelease", "Duck Release (ms)" }, { "delayModulation", "Modulation", true }},
                   FileKind::none, 0, mover (false, 0));
         addStage ("Reverb", "reverbOn", {{ "reverbSize", "Size", true }, { "reverbMix", "Mix", true }},
                   FileKind::reverbIR, 0, mover (false, 1),
                   {{ "reverbPosition", "Position", false, effectPositions },
                    { "reverbMode", "Mode", false, juce::StringArray { "Room", "Plate", "Cloud", "IR" } },
+                   { "plateLead", "Engine", false, juce::StringArray { "Classic Plate", "Studio Plate" } },
                    { "reverbSize", "Size / Decay", true }, { "reverbPreDelay", "Pre-Delay (ms)" },
                    { "reverbMix", "Mix", true }, { "reverbDamping", "Damping", true }, { "reverbWidth", "Width", true },
                    { "reverbHighPass", "High-Pass (Hz)" }, { "reverbLowPass", "Low-Pass (Hz)" },
