@@ -3,6 +3,8 @@
 #include "NAMCaptureFiles.h"
 
 #include <array>
+#include <chrono>
+#include <numeric>
 #include <cmath>
 #include <complex>
 #include <iostream>
@@ -1161,6 +1163,82 @@ void comparisonApplyTests (NAMplifiedAudioProcessor& processor, const juce::File
              "Applying B should restore the enabled state of each slot");
 }
 
+#include "PitchRenderProbe.h"
+
+void livePitchLatencyTests (NAMplifiedAudioProcessor& processor)
+{
+    constexpr int length = sampleRate * 2;
+    constexpr int resolution = 32;
+    constexpr float hz = 329.6276f;
+    std::vector<float> input (length);
+    for (int i = 0; i < length; ++i)
+    {
+        float gain = 0.0f;
+        for (const int onset : { 12000, 27500, 38900, 62500, 69800 })
+            if (i >= onset && i < onset + 4500)
+                gain += juce::jmin (1.0f, (i - onset) / 250.0f, (onset + 4500 - i) / 500.0f);
+        input[static_cast<size_t> (i)] = 0.2f * gain * std::sin (juce::MathConstants<float>::twoPi * hz * i / sampleRate);
+    }
+
+    const auto envelope = [] (const std::vector<float>& samples)
+    {
+        std::vector<double> levels (samples.size() / resolution);
+        for (size_t i = 0; i < levels.size(); ++i)
+        {
+            double power = 0.0;
+            for (size_t j = 0; j < resolution; ++j)
+            {
+                const auto sample = samples[i * resolution + j];
+                power += sample * sample;
+            }
+            levels[i] = std::sqrt (power);
+        }
+        return levels;
+    };
+    const auto dry = envelope (input);
+
+    for (const int hostBlock : { 64, 128 })
+        for (const float shift : { -1.0f, -2.0f })
+        {
+            set (processor, "pitchSemitones", shift);
+            processor.prepareToPlay (sampleRate, hostBlock);
+            const auto reported = processor.getLatencySamples();
+            require (reported > 0 && reported < 2500, "Small downshifts must expose the shorter latency to the host");
+            std::vector<float> rendered (length);
+            juce::AudioBuffer<float> buffer (2, hostBlock);
+            juce::MidiBuffer midi;
+            for (int offset = 0; offset < length; offset += hostBlock)
+            {
+                for (int channel = 0; channel < 2; ++channel)
+                    buffer.copyFrom (channel, 0, input.data() + offset, hostBlock);
+                processor.processBlock (buffer, midi);
+                std::copy_n (buffer.getReadPointer (0), hostBlock, rendered.begin() + offset);
+            }
+            const auto wet = envelope (rendered);
+            double similarity = -1.0;
+            int measured = 0;
+            for (int lag = 0; lag <= 100; ++lag)
+            {
+                double dot = 0.0, dryEnergy = 0.0, wetEnergy = 0.0;
+                for (size_t i = 0; i + static_cast<size_t> (lag) < dry.size(); ++i)
+                {
+                    const auto a = dry[i], b = wet[i + static_cast<size_t> (lag)];
+                    dot += a * b;
+                    dryEnergy += a * a;
+                    wetEnergy += b * b;
+                }
+                const auto score = dot / std::sqrt (dryEnergy * wetEnergy + 1.0e-20);
+                if (score > similarity)
+                {
+                    similarity = score;
+                    measured = lag * resolution;
+                }
+            }
+            require (similarity > 0.8 && std::abs (measured - reported) <= 64,
+                     "Measured envelope delay should agree with the host latency within 64 samples");
+        }
+}
+
 void pitchTests (NAMplifiedAudioProcessor& processor)
 {
     processor.prepareToPlay (sampleRate, blockSize);
@@ -1202,8 +1280,9 @@ void pitchTests (NAMplifiedAudioProcessor& processor)
         }
         const auto dry = 2.0 * std::abs (original) / measured;
         const auto shifted = 2.0 * std::abs (transposed) / measured;
-        require (shift == 0 ? dry > 0.08 && shifted < 0.005 : shifted > 0.08 && dry < 0.01,
-                 "Pitch should preserve bypass or produce the requested shift without the original tone");
+        if (! (shift == 0 ? dry > 0.08 && shifted < 0.005 : shifted > 0.08 && dry < 0.01))
+            throw std::runtime_error ("Pitch response " + std::to_string (shift) + " semitones, dry "
+                                      + std::to_string (dry) + ", shifted " + std::to_string (shifted));
     }
 }
 }
@@ -1253,8 +1332,13 @@ int main (int argc, char** argv)
                 delayTests (*processor);
             else if (suite == "chorus")
                 chorusTests (*processor);
+            else if (suite == "pitch_render")
+                pitchRenderProbe (*processor);
             else if (suite == "pitch")
+            {
                 pitchTests (*processor);
+                livePitchLatencyTests (*processor);
+            }
             else if (suite == "comparison_apply")
                 comparisonApplyTests (*processor, testHome);
             else if (suite == "nam_capture")

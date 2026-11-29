@@ -3,6 +3,7 @@
 #include "PluginEditor.h"
 #include <get_dsp.h>
 #include <rubberband/RubberBandLiveShifter.h>
+#include <signalsmith-stretch.h>
 
 #include <array>
 #include <cmath>
@@ -81,7 +82,8 @@ struct NAMplifiedAudioProcessor::PitchShifter
         : engine (static_cast<size_t> (sampleRate), static_cast<size_t> (channels),
                   Engine::OptionWindowShort | Engine::OptionChannelsTogether),
           blockSize (static_cast<int> (engine.getBlockSize())),
-          input (channels, blockSize), output (channels, blockSize)
+          input (channels, blockSize), output (channels, blockSize),
+          liveInput (channels, liveBlockSize), liveOutput (channels, liveBlockSize)
     {
         input.clear();
         output.clear();
@@ -89,6 +91,16 @@ struct NAMplifiedAudioProcessor::PitchShifter
         // The first shift and the initial ratio setup can allocate. Prime off the audio thread.
         engine.shift (input.getArrayOfReadPointers(), output.getArrayOfWritePointers());
         output.clear();
+        // At 48 kHz this is a 1664-sample window and 416-sample hop.
+        // Compress time without shifting bins, then resample at the exact
+        // transposition ratio. Direct bin mapping detunes sustained notes.
+        const auto hop = juce::jmax (64, juce::roundToInt (sampleRate * (416.0 / 48000.0)));
+        live.configure (channels, 4 * hop, hop);
+        liveInput.clear();
+        liveOutput.clear();
+        live.process (liveInput.getArrayOfReadPointers(), liveBlockSize,
+                      liveOutput.getArrayOfWritePointers(), liveBlockSize);
+        live.reset();
     }
 
     void setPitch (float semitones)
@@ -100,7 +112,24 @@ struct NAMplifiedAudioProcessor::PitchShifter
         }
     }
 
-    int latency() const
+    static bool usesLiveEngine (float semitones) noexcept
+    {
+        return semitones >= -2.0f && semitones <= -1.0f;
+    }
+
+    int latency (float semitones) const
+    {
+        if (juce::approximatelyEqual (semitones, 0.0f))
+            return 0;
+        if (usesLiveEngine (semitones))
+        {
+            const auto ratio = std::exp2 (static_cast<double> (semitones) / 12.0);
+            return live.inputLatency() + juce::roundToInt ((live.outputLatency() + interpolationDelay) / ratio);
+        }
+        return rubberBandLatency();
+    }
+
+    int rubberBandLatency() const
     {
         return static_cast<int> (engine.getStartDelay()) + blockSize;
     }
@@ -110,15 +139,25 @@ struct NAMplifiedAudioProcessor::PitchShifter
         if (semitones == 0.0f)
         {
             active = false;
+            liveActive = false;
             position = 0;
             return;
         }
+
+        if (usesLiveEngine (semitones))
+        {
+            processLive (buffer, channels, semitones);
+            active = false;
+            position = 0;
+            return;
+        }
+        liveActive = false;
 
         if (! active)
         {
             setPitch (semitones);
             // Discard queued audio from the previous activation.
-            muteSamples = latency();
+            muteSamples = rubberBandLatency();
             active = true;
         }
 
@@ -148,12 +187,76 @@ struct NAMplifiedAudioProcessor::PitchShifter
         }
     }
 
+    void processLive (juce::AudioBuffer<float>& buffer, int channels, float semitones)
+    {
+        if (! liveActive)
+        {
+            live.reset();
+            for (auto& channel : resamplingRing)
+                channel.fill (0.0f);
+            readIndex = 0;
+            writeIndex = interpolationDelay + 1;
+            readFraction = writeFraction = 0.0;
+            liveActive = true;
+        }
+        const auto ratio = std::exp2 (static_cast<double> (semitones) / 12.0);
+        for (int offset = 0; offset < buffer.getNumSamples(); offset += liveBlockSize)
+        {
+            const auto count = juce::jmin (liveBlockSize, buffer.getNumSamples() - offset);
+            for (int channel = 0; channel < liveInput.getNumChannels(); ++channel)
+                if (channel < channels)
+                    liveInput.copyFrom (channel, 0, buffer, channel, offset, count);
+                else
+                    liveInput.clear (channel, 0, count);
+            const auto exact = count * ratio + writeFraction;
+            const auto produced = static_cast<int> (exact);
+            writeFraction = exact - produced;
+            live.process (liveInput.getArrayOfReadPointers(), count,
+                          liveOutput.getArrayOfWritePointers(), produced);
+            for (int i = 0; i < produced; ++i)
+            {
+                for (int channel = 0; channel < liveOutput.getNumChannels(); ++channel)
+                    resamplingRing[static_cast<size_t> (channel)][writeIndex] = liveOutput.getSample (channel, i);
+                writeIndex = (writeIndex + 1) & ringMask;
+            }
+
+            for (int i = 0; i < count; ++i)
+            {
+                const auto fraction = static_cast<float> (readFraction);
+                for (int channel = 0; channel < channels; ++channel)
+                {
+                    const auto& ring = resamplingRing[static_cast<size_t> (channel)];
+                    // Four-point Lagrange evaluation between the middle samples.
+                    const auto left = ring[(readIndex + 1) & ringMask];
+                    const auto right = ring[(readIndex + 2) & ringMask];
+                    const auto a = (right - left) * fraction + left;
+                    const auto curvature = (2.0f - fraction) * (ring[readIndex] - 2.0f * left + right)
+                                         + (fraction + 1.0f) * (left - 2.0f * right + ring[(readIndex + 3) & ringMask]);
+                    buffer.setSample (channel, offset + i,
+                                      a + fraction * (fraction - 1.0f) * curvature / 6.0f);
+                }
+                readFraction += ratio;
+                const auto advance = static_cast<size_t> (readFraction);
+                readFraction -= static_cast<double> (advance);
+                readIndex = (readIndex + advance) & ringMask;
+            }
+        }
+    }
+
+    static constexpr int liveBlockSize = 256;
+    static constexpr int interpolationDelay = 3;
+    static constexpr size_t ringSize = 512, ringMask = ringSize - 1;
     Engine engine;
     const int blockSize;
     juce::AudioBuffer<float> input, output;
+    signalsmith::stretch::SignalsmithStretch<float> live { 73 };
+    juce::AudioBuffer<float> liveInput, liveOutput;
+    std::array<std::array<float, ringSize>, 2> resamplingRing {};
+    size_t readIndex = 0, writeIndex = 0;
+    double readFraction = 0.0, writeFraction = 0.0;
     int position = 0, muteSamples = 0;
     float currentSemitones = 0.0f;
-    bool active = false;
+    bool active = false, liveActive = false;
 };
 
 struct NAMplifiedAudioProcessor::NAMModel
@@ -1319,7 +1422,7 @@ void NAMplifiedAudioProcessor::prepareToPlay (double sampleRate, int samplesPerB
     modelMaxBlockSize.store (samplesPerBlock);
     const auto semitones = parameters.getRawParameterValue ("pitchSemitones")->load();
     pitchShifter = std::make_unique<PitchShifter> (juce::roundToInt (sampleRate), static_cast<int> (channels), semitones);
-    const auto latency = semitones == 0.0f ? 0 : pitchShifter->latency();
+    const auto latency = pitchShifter->latency (semitones);
     pitchLatencySamples.store (latency, std::memory_order_relaxed);
     setLatencySamples (latency);
     startTimerHz (30);
@@ -1670,7 +1773,7 @@ void NAMplifiedAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     {
         const auto semitones = juce::jlimit (-12.0f, 12.0f, get ("pitchSemitones"));
         pitchShifter->process (buffer, numChannels, semitones);
-        pitchLatencySamples.store (semitones == 0.0f ? 0 : pitchShifter->latency(), std::memory_order_relaxed);
+        pitchLatencySamples.store (pitchShifter->latency (semitones), std::memory_order_relaxed);
     }
 
     const auto inputGain = juce::Decibels::decibelsToGain (get ("inputGain"));

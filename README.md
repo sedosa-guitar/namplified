@@ -18,7 +18,7 @@ NAMplified is a free hobby project. If you’d like to help cover development co
 
 ## Key features
 
-- **Pitch transpose.** Shift the guitar by up to 12 semitones in either direction with Rubber Band, then blend the shifted and original signals. Pitch processing adds latency when active.
+- **Pitch transpose.** Shift the guitar by up to 12 semitones in either direction. The live engine handles −1 and −2 semitones with a shorter delay. Other shifts use Rubber Band. Active pitch processing reports its latency to the host.
 - **A complete guitar rig around NAM captures.** See the signal flow from input to output and edit each block in place. Move pre-amp and post-amp effects within their sections.
 - **Dual amps and flexible cabinet routing.** Run two NAM captures in series or blend them in parallel, with an optional frequency split. Pair each amp with its own IR or route the blend through a shared IR. Shape each cabinet independently.
 - **Four-track looper.** Record and layer guitar parts with an optional click and individual track controls.
@@ -32,7 +32,7 @@ NAMplified is a free hobby project. If you’d like to help cover development co
 
 ### Build a signal chain
 
-- **Input section:** input trim, pitch transpose, and pitch blend.
+- **Input section:** input trim and pitch transpose.
 - **Pre-amp blocks:** Noise Gate, 1176-style compressor, Boost, and five-band Pre EQ. Reorder these blocks within the section and enable or disable them individually.
 - **Two NAM slots:** load a Neural Amp Modeler (NAM) capture into either slot, adjust its input/output levels, and shape it with a Bass/Mid/Treble EQ placed before or after the capture.
 - **Two cabinet IR slots:** load cabinet impulse responses, shape each IR with its own three-band EQ, and blend the two cabinet paths.
