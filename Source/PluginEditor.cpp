@@ -1,3 +1,4 @@
+#include "NAMplifiedPalette.h"
 #include <map>
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
@@ -11,16 +12,7 @@
 #include <array>
 #include <cmath>
 
-const auto background = juce::Colour::fromRGB (25, 24, 23);
-const auto panel = juce::Colour::fromRGB (39, 37, 35);
-const auto chainSurface = juce::Colour::fromRGB (28, 27, 26);
-const auto tileSurface = juce::Colour::fromRGB (39, 37, 36);
-const auto detailSurface = juce::Colour::fromRGB (25, 24, 23);
-const auto accent = juce::Colour::fromRGB (238, 119, 57);
-const auto selectionAccent = juce::Colour (0xffb397ff);
-const auto knobAccent = juce::Colour (0xffc5a3ff);
-const auto text = juce::Colour::fromRGB (244, 238, 229);
-const auto secondaryText = juce::Colour::fromRGB (193, 184, 172);
+using namespace NAMplifiedPalette;
 
 namespace
 {
@@ -142,20 +134,35 @@ public:
     {
         if (interTypeface != nullptr)
             setDefaultSansSerifTypeface (interTypeface);
-        setColour (juce::ScrollBar::thumbColourId, knobAccent);
+        setColour (juce::ScrollBar::thumbColourId, accent);
+        setColour (juce::TextButton::buttonColourId, panel.brighter (0.10f));
+        setColour (juce::TextButton::buttonOnColourId, accentSurface);
+        setColour (juce::TextButton::textColourOffId, text);
+        setColour (juce::TextButton::textColourOnId, text);
+        setColour (juce::ToggleButton::textColourId, text);
+        setColour (juce::ToggleButton::tickColourId, accent);
+        setColour (juce::ToggleButton::tickDisabledColourId, outline);
+        setColour (juce::ComboBox::arrowColourId, text);
+        setColour (juce::ProgressBar::backgroundColourId, detailSurface);
+        setColour (juce::ProgressBar::foregroundColourId, accent);
+        setColour (juce::Slider::backgroundColourId, outline);
+        setColour (juce::TextEditor::backgroundColourId, detailSurface);
+        setColour (juce::TextEditor::textColourId, text);
+        setColour (juce::TextEditor::outlineColourId, outline);
+        setColour (juce::TextEditor::focusedOutlineColourId, accent);
         setColour (juce::Slider::textBoxTextColourId, text);
-        setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour::fromRGB (19, 24, 32));
-        setColour (juce::Slider::textBoxOutlineColourId, juce::Colour::fromRGB (52, 59, 72));
-        setColour (juce::ComboBox::backgroundColourId, juce::Colour::fromRGB (19, 24, 32));
+        setColour (juce::Slider::textBoxBackgroundColourId, detailSurface);
+        setColour (juce::Slider::textBoxOutlineColourId, outline);
+        setColour (juce::ComboBox::backgroundColourId, detailSurface);
         setColour (juce::ComboBox::textColourId, text);
-        setColour (juce::ComboBox::outlineColourId, juce::Colour::fromRGB (52, 59, 72));
-        setColour (juce::PopupMenu::backgroundColourId, juce::Colour::fromRGB (26, 32, 41));
+        setColour (juce::ComboBox::outlineColourId, outline);
+        setColour (juce::PopupMenu::backgroundColourId, panel);
         setColour (juce::PopupMenu::textColourId, text);
-        setColour (juce::PopupMenu::highlightedBackgroundColourId, juce::Colour::fromRGB (40, 52, 64));
+        setColour (juce::PopupMenu::highlightedBackgroundColourId, accentSurface);
         setColour (juce::PopupMenu::highlightedTextColourId, text);
         setColour (juce::AlertWindow::backgroundColourId, panel);
         setColour (juce::AlertWindow::textColourId, text);
-        setColour (juce::AlertWindow::outlineColourId, juce::Colour::fromRGB (62, 73, 86));
+        setColour (juce::AlertWindow::outlineColourId, outline);
     }
 
     juce::Font getTextButtonFont (juce::TextButton& button, int buttonHeight) override
@@ -215,6 +222,22 @@ public:
 
     void drawLabel (juce::Graphics& g, juce::Label& label) override
     {
+        if (label.getProperties().contains ("namBrandTitle"))
+        {
+            auto font = label.getFont();
+            const auto area = label.getLocalBounds().toFloat();
+            const auto width = juce::GlyphArrangement::getStringWidth (font, label.getText());
+            if (width > area.getWidth())
+                font.setHeight (font.getHeight() * area.getWidth() / width);
+            juce::AttributedString heading;
+            heading.setWordWrap (juce::AttributedString::WordWrap::none);
+            heading.setJustification (juce::Justification::centredLeft);
+            heading.append (label.getText().dropLastCharacters (1), font, text);
+            heading.append (label.getText().getLastCharacters (1), font, accent);
+            heading.draw (g, area);
+            return;
+        }
+
         if (label.findColour (juce::Label::backgroundColourId).isTransparent())
         {
             juce::LookAndFeel_V4::drawLabel (g, label);
@@ -271,7 +294,7 @@ public:
     {
         if (isSeparator)
         {
-            g.setColour (juce::Colour::fromRGB (55, 64, 76));
+            g.setColour (outline);
             g.fillRect (area.reduced (12, area.getHeight() / 2));
             return;
         }
@@ -279,14 +302,14 @@ public:
         auto itemArea = area.reduced (headerMenu ? 7 : 5, headerMenu ? 3 : 2);
         if (isTicked || isHighlighted)
         {
-            const auto selectedFill = isHighlighted ? juce::Colour::fromRGB (47, 66, 78)
-                                                    : juce::Colour::fromRGB (34, 58, 57);
+            const auto selectedFill = isHighlighted ? accentSurface
+                                                    : panel;
             g.setColour (selectedFill);
             g.fillRoundedRectangle (itemArea.toFloat(), 6.0f);
         }
         if (isTicked || (headerMenu && isHighlighted))
         {
-            g.setColour (headerMenu ? selectionAccent : knobAccent);
+            g.setColour (accent);
             g.fillRoundedRectangle (juce::Rectangle<float> (static_cast<float> (itemArea.getX() + 7),
                                                               static_cast<float> (itemArea.getY() + 7),
                                                               3.0f, static_cast<float> (itemArea.getHeight() - 14)), 1.5f);
@@ -296,7 +319,7 @@ public:
         if (! isActive)
             colour = colour.withAlpha (0.42f);
         else if (isTicked)
-            colour = knobAccent;
+            colour = accent;
         g.setColour (colour);
         g.setFont (headerMenu ? juce::Font (namplifiedFontOptions (18.0f)) : getPopupMenuFont());
         auto textArea = itemArea.reduced (headerMenu || isTicked ? 20 : 12, 0);
@@ -359,9 +382,9 @@ public:
                                                      static_cast<float> (height));
         g.setColour (detailSurface);
         g.fillRoundedRectangle (bounds, 9.0f);
-        g.setColour (juce::Colour (0xff465362));
+        g.setColour (outline);
         g.drawRoundedRectangle (bounds.reduced (0.75f), 8.5f, 1.5f);
-        g.setColour (knobAccent);
+        g.setColour (accent);
         g.fillRoundedRectangle (juce::Rectangle<float> (12.0f, 10.0f, 3.0f,
                                                         juce::jmax (8.0f, static_cast<float> (height) - 20.0f)), 1.5f);
         juce::AttributedString attributedText (tipText);
@@ -380,7 +403,7 @@ public:
                            juce::Slider::SliderStyle style, juce::Slider& slider) override
     {
         const auto isModified = processor.isParameterModified (slider.getName());
-        const auto colour = slider.isEnabled() ? (isModified ? accent : knobAccent)
+        const auto colour = slider.isEnabled() ? (isModified ? accent : text)
                                                : secondaryText.withAlpha (0.45f);
         const auto oldTrack = slider.findColour (juce::Slider::trackColourId);
         const auto oldThumb = slider.findColour (juce::Slider::thumbColourId);
@@ -404,18 +427,18 @@ public:
         const auto faceRadius = radius * 0.79f;
         const auto face = juce::Rectangle<float> (2.0f * faceRadius, 2.0f * faceRadius).withCentre (centre);
         const auto angle = startAngle + proportion * (endAngle - startAngle);
-        const auto valueColour = processor.isParameterModified (slider.getName()) ? accent : knobAccent;
+        const auto valueColour = processor.isParameterModified (slider.getName()) ? accent : text;
 
-        g.setColour (juce::Colour::fromRGB (18, 23, 31));
+        g.setColour (detailSurface);
         g.fillEllipse (face.expanded (1.5f));
-        g.setColour (juce::Colour::fromRGB (34, 42, 54));
+        g.setColour (background);
         g.fillEllipse (face);
 
         juce::Path track;
         track.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, startAngle, endAngle, true);
         const juce::PathStrokeType trackStroke (3.0f, juce::PathStrokeType::curved,
                                                juce::PathStrokeType::rounded);
-        g.setColour (juce::Colour::fromRGB (62, 70, 82));
+        g.setColour (outline);
         g.strokePath (track, trackStroke);
 
         juce::Path active;
@@ -486,28 +509,6 @@ static juce::String getVisibleStageName (const juce::String& stageName)
     return stageName;
 }
 
-static void drawBoostPedalIcon (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour ink)
-{
-    g.setColour (ink);
-    const auto body = r.reduced (2.0f, 1.0f);
-    g.drawRoundedRectangle (body, 4.5f, 2.0f);
-    for (int i = 0; i < 3; ++i)
-        g.fillEllipse (body.getX() + 5.0f + i * 6.0f, body.getY() + 4.0f, 2.7f, 2.7f);
-    const auto cx = body.getCentreX();
-    const auto top = body.getY() + 10.0f;
-    const auto bottom = body.getBottom() - 5.0f;
-    juce::Path arrow;
-    arrow.startNewSubPath (cx - 2.5f, bottom);
-    arrow.lineTo (cx + 2.5f, bottom);
-    arrow.lineTo (cx + 2.5f, top + 6.0f);
-    arrow.lineTo (cx + 7.0f, top + 6.0f);
-    arrow.lineTo (cx, top);
-    arrow.lineTo (cx - 7.0f, top + 6.0f);
-    arrow.lineTo (cx - 2.5f, top + 6.0f);
-    arrow.closeSubPath();
-    g.fillPath (arrow);
-}
-
 class ParameterDetailPanel final : public juce::Component, private juce::Timer, private juce::ComboBox::Listener
 {
 public:
@@ -564,7 +565,7 @@ public:
                 slider->setLookAndFeel (&lookAndFeel);
                 slider->setTextBoxStyle (juce::Slider::TextBoxRight, false, 66, 22);
                 slider->setTooltip (control.label);
-                slider->setColour (juce::Slider::trackColourId, knobAccent);
+                slider->setColour (juce::Slider::trackColourId, accent);
                 slider->setColour (juce::Slider::textBoxTextColourId, text);
                 slider->setColour (juce::Slider::textBoxBackgroundColourId, panel);
                 slider->setColour (juce::Slider::textBoxOutlineColourId, panel);
@@ -760,9 +761,9 @@ public:
     void paintButton (juce::Graphics& g, bool, bool) override
     {
         auto r = getLocalBounds().toFloat().reduced (2.0f);
-        g.setColour (juce::Colour::fromRGB (39, 43, 51));
+        g.setColour (panel);
         g.fillRoundedRectangle (r, 6.0f);
-        g.setColour (juce::Colour::fromRGB (77, 82, 93));
+        g.setColour (outline);
         for (int i = 1; i < 4; ++i)
             g.drawHorizontalLine (static_cast<int> (r.getY() + r.getHeight() * i / 4.0f), r.getX(), r.getRight());
         juce::Path curve;
@@ -775,7 +776,7 @@ public:
                        r.getRight() - 6.0f, r.getCentreY() - 7.0f);
         g.setColour (accent);
         g.strokePath (curve, juce::PathStrokeType (2.2f));
-        g.setColour (juce::Colour::fromRGB (244, 238, 229));
+        g.setColour (NAMplifiedPalette::text);
         g.setFont (namplifiedFontOptions (14.0f, juce::Font::bold));
         g.drawText (getButtonText(), getLocalBounds().removeFromBottom (16), juce::Justification::centred);
     }
@@ -813,7 +814,7 @@ public:
         qSlider.setName (qParameterIds[0]);
         qSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 54, 22);
         qSlider.setDoubleClickReturnValue (true, 0.707);
-        qSlider.setColour (juce::Slider::trackColourId, knobAccent);
+        qSlider.setColour (juce::Slider::trackColourId, accent);
         qSlider.setColour (juce::Slider::textBoxTextColourId, text);
         qSlider.setColour (juce::Slider::textBoxBackgroundColourId, panel);
         qSlider.setColour (juce::Slider::textBoxOutlineColourId, panel);
@@ -849,7 +850,7 @@ public:
         auto graph = bounds.reduced (22.0f, 18.0f);
         g.setColour (detailSurface);
         g.fillRoundedRectangle (graph, 12.0f);
-        g.setColour (juce::Colour (0xff514a41));
+        g.setColour (outline);
         g.drawRoundedRectangle (graph, 12.0f, 1.0f);
 
         const auto plot = getPlotBounds();
@@ -857,7 +858,7 @@ public:
         for (int db = -12; db <= 12; db += 6)
         {
             const auto y = gainToY (static_cast<float> (db), plot);
-            g.setColour (db == 0 ? juce::Colour (0xff766e63) : juce::Colour (0xff48423a));
+            g.setColour (db == 0 ? juce::Colour (0xff766e63) : outline);
             g.drawHorizontalLine (juce::roundToInt (y), plot.getX(), plot.getRight());
             g.setColour (secondaryText);
             g.drawText (juce::String (db) + " dB", 4, juce::roundToInt (y - 9.0f), 54, 18,
@@ -915,7 +916,7 @@ public:
                 else
                     response.lineTo (responsePoint);
             }
-            g.setColour (knobAccent);
+            g.setColour (accent);
             g.strokePath (response, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved,
                                                            juce::PathStrokeType::rounded));
         }
@@ -926,7 +927,7 @@ public:
             const auto changed = audioProcessor.isParameterModified (parameterIds[band])
                               || audioProcessor.isParameterModified (frequencyIds[band])
                               || audioProcessor.isParameterModified (qParameterIds[band]);
-            const auto pointColour = changed ? accent : knobAccent;
+            const auto pointColour = changed ? accent : text;
             g.setColour (detailSurface);
             g.fillEllipse (point.x - 10.0f, point.y - 10.0f, 20.0f, 20.0f);
             g.setColour (pointColour);
@@ -1200,7 +1201,7 @@ public:
 
         listBox.setRowHeight (54);
         listBox.setColour (juce::ListBox::backgroundColourId, detailSurface);
-        listBox.setColour (juce::ListBox::outlineColourId, juce::Colour (0xff48423a));
+        listBox.setColour (juce::ListBox::outlineColourId, outline);
         listBox.setOutlineThickness (1);
         addAndMakeVisible (listBox);
 
@@ -1257,9 +1258,9 @@ private:
     static void styleButton (juce::TextButton& button)
     {
         button.getProperties().set ("namButtonFontHeight", 15.0);
-        button.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff26323b));
+        button.setColour (juce::TextButton::buttonColourId, panel.brighter (0.10f));
         button.setColour (juce::TextButton::textColourOffId, text);
-        button.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff21473f));
+        button.setColour (juce::TextButton::buttonOnColourId, accentSurface);
     }
 
     static void addFilter (juce::ComboBox& box, const juce::StringArray& choices)
@@ -1267,9 +1268,9 @@ private:
         for (int i = 0; i < choices.size(); ++i)
             box.addItem (choices[i], i + 1);
         box.setSelectedId (1, juce::dontSendNotification);
-        box.setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xff191817));
+        box.setColour (juce::ComboBox::backgroundColourId, detailSurface);
         box.setColour (juce::ComboBox::textColourId, text);
-        box.setColour (juce::ComboBox::outlineColourId, juce::Colour (0xff514a41));
+        box.setColour (juce::ComboBox::outlineColourId, outline);
     }
 
     static juce::String findSetting (const juce::String& textToInspect,
@@ -1449,14 +1450,14 @@ private:
     {
         if (row < 0 || row >= static_cast<int> (visibleCaptures.size())) return;
         const auto& capture = captures[static_cast<size_t> (visibleCaptures[static_cast<size_t> (row)])];
-        auto categoryColour = knobAccent;
+        auto categoryColour = accent;
         if (capture.channelColour == "GREEN") categoryColour = juce::Colour (0xff58c9a5);
         else if (capture.channelColour == "ORANGE") categoryColour = juce::Colour (0xffffa24f);
         else if (capture.channelColour == "BLUE") categoryColour = juce::Colour (0xff55b8e8);
         else if (capture.channelColour == "RED") categoryColour = juce::Colour (0xffff625e);
 
-        auto rowColour = selected ? juce::Colour (0xff1d3040)
-                                  : (row % 2 == 0 ? detailSurface : tileSurface);
+        auto rowColour = selected ? accentSurface
+                                  : (row % 2 == 0 ? detailSurface : panel);
         if (! selected && capture.channelColour.isNotEmpty())
             rowColour = rowColour.overlaidWith (categoryColour.withAlpha (0.075f));
         g.fillAll (rowColour);
@@ -1521,9 +1522,12 @@ public:
         auto bounds = getLocalBounds().toFloat();
         const auto diameter = juce::jmin (18.0f, bounds.getHeight() - 4.0f);
         const auto dot = juce::Rectangle<float> (diameter, diameter).withCentre (bounds.getCentre());
-        const auto colour = getToggleState() ? knobAccent : juce::Colour (0xffe66b68);
-        g.setColour (colour.withAlpha (isButtonDown ? 0.55f : (isMouseOver ? 0.28f : 0.16f)));
-        g.fillEllipse (dot.expanded (4.0f));
+        const auto colour = getToggleState() ? accent : juce::Colour (0xffe66b68);
+        if (isMouseOver || isButtonDown)
+        {
+            g.setColour (colour.withAlpha (isButtonDown ? 0.55f : 0.32f));
+            g.drawEllipse (dot.expanded (2.0f), 1.0f);
+        }
         g.setColour (colour);
         g.fillEllipse (dot);
     }
@@ -1541,7 +1545,7 @@ private:
         if (icon.isEmpty())
             return;
 
-        const auto colour = highlighted ? knobAccent : findColour (textColourOffId);
+        const auto colour = highlighted ? accent : findColour (textColourOffId);
         g.setColour (colour.withMultipliedAlpha (isEnabled() ? 1.0f : 0.4f));
         const auto centre = getLocalBounds().toFloat().getCentre();
         g.strokePath (icon, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved,
@@ -1581,8 +1585,8 @@ public:
         }
         click.setClickingTogglesState (true);
         click.setTooltip ("Play the metronome during recording and loop playback.");
-        click.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff245348));
-        transport.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff245348));
+        click.setColour (juce::TextButton::buttonOnColourId, accentSurface);
+        transport.setColour (juce::TextButton::buttonColourId, accentSurface);
         addAndMakeVisible (tempo);
         addAndMakeVisible (click);
         addAndMakeVisible (transport);
@@ -1627,7 +1631,7 @@ public:
             row.level.setTextValueSuffix (" %");
             row.level.setTitle ("Track " + juce::String (i + 1) + " volume");
             row.level.setTooltip ("Adjust the playback volume of this track.");
-            row.level.setColour (juce::Slider::trackColourId, knobAccent);
+            row.level.setColour (juce::Slider::trackColourId, accent);
             row.level.setValue (looper.getTrackLevel (i) * 100.0f, juce::dontSendNotification);
             row.level.setDoubleClickReturnValue (true, 100.0);
             row.level.onValueChange = [this, i]
@@ -1647,7 +1651,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        const auto accentColour = recording ? juce::Colour (0xffef7287) : knobAccent;
+        const auto accentColour = recording ? juce::Colour (0xffef7287) : accent;
         g.setColour (background);
         g.fillRoundedRectangle (timelineBounds.toFloat(), 8.0f);
         const auto rail = timelineBounds.toFloat().reduced (2.0f);
@@ -1737,7 +1741,7 @@ private:
             recording |= state == State::recording;
             const auto flashing = i == countTrack && countBeat > 0;
             row.indicator = flashing || state == State::recording ? juce::Colour (0xffff8999)
-                          : state == State::playing ? knobAccent : secondaryText;
+                          : state == State::playing ? accent : secondaryText;
             row.status.setColour (juce::Label::textColourId, row.indicator);
             row.status.setText (flashing ? "Beat " + juce::String (countBeat)
                                  : state == State::queued ? "Waiting"
@@ -1860,7 +1864,7 @@ public:
                 {
                     g.fillEllipse (x - 3.0f, y - 3.0f, 6.0f, 6.0f);
                 };
-                g.setColour (knobAccent.withAlpha (0.38f + 0.62f * strength));
+                g.setColour (accent.withAlpha (0.38f + 0.62f * strength));
                 if (! pingPong || repeat % 2 == 0) mark (left);
                 if (! pingPong || repeat % 2 == 1) mark (right);
             }
@@ -1886,7 +1890,7 @@ public:
         envelope.cubicTo (peak + extent * 0.07f, plot.getY() + 2.0f, peak + extent * 0.12f, baseline,
                           start + extent, baseline);
         envelope.closeSubPath();
-        g.setColour (knobAccent.withAlpha (0.65f));
+        g.setColour (accent.withAlpha (0.65f));
         g.fillPath (envelope);
     }
 
@@ -1939,7 +1943,7 @@ public:
         {
             advancedHeading.setText ("ADVANCED", juce::dontSendNotification);
             advancedHeading.setFont (namplifiedFontOptions (12.0f, juce::Font::bold));
-            advancedHeading.setColour (juce::Label::textColourId, knobAccent);
+            advancedHeading.setColour (juce::Label::textColourId, accent);
             addAndMakeVisible (advancedHeading);
         }
 
@@ -2014,7 +2018,7 @@ public:
             const auto loadTitle = loadKind == FileKind::nam ? "Load NAM file" : "Load IR file";
             loadButton.setTitle (loadTitle);
             loadButton.setTooltip (loadTitle);
-            loadButton.setColour (juce::TextButton::buttonColourId, juce::Colour::fromRGB (54, 58, 67));
+            loadButton.setColour (juce::TextButton::buttonColourId, panel.brighter (0.09f));
             loadButton.setColour (juce::TextButton::textColourOffId, text);
             auto& loadIcon = loadButton.icon;
             loadIcon.startNewSubPath (12.0f, 18.0f);
@@ -2044,7 +2048,7 @@ public:
                 libraryButton.icon.lineTo (19.0f, 7.0f);
                 libraryButton.icon.lineTo (19.0f, 17.0f);
                 libraryButton.icon.closeSubPath();
-                libraryButton.setColour (juce::TextButton::buttonColourId, juce::Colour::fromRGB (54, 58, 67));
+                libraryButton.setColour (juce::TextButton::buttonColourId, panel.brighter (0.09f));
                 libraryButton.setColour (juce::TextButton::textColourOffId, text);
                 addAndMakeVisible (libraryButton);
                 libraryButton.onClick = [this] { openCaptureBrowser(); };
@@ -2057,8 +2061,8 @@ public:
                 nextCaptureButton.icon.applyTransform (juce::AffineTransform::scale (-1.0f, 1.0f).translated (20.0f, 0.0f));
                 previousCaptureButton.setTooltip ("Load the previous NAM capture from this folder.");
                 nextCaptureButton.setTooltip ("Load the next NAM capture from this folder.");
-                previousCaptureButton.setColour (juce::TextButton::buttonColourId, juce::Colour::fromRGB (54, 58, 67));
-                nextCaptureButton.setColour (juce::TextButton::buttonColourId, juce::Colour::fromRGB (54, 58, 67));
+                previousCaptureButton.setColour (juce::TextButton::buttonColourId, panel.brighter (0.09f));
+                nextCaptureButton.setColour (juce::TextButton::buttonColourId, panel.brighter (0.09f));
                 previousCaptureButton.setColour (juce::TextButton::textColourOffId, text);
                 nextCaptureButton.setColour (juce::TextButton::textColourOffId, text);
                 addAndMakeVisible (previousCaptureButton);
@@ -2066,8 +2070,8 @@ public:
                 previousCaptureButton.onClick = [this] { stepCapture (-1); };
                 nextCaptureButton.onClick = [this] { stepCapture (1); };
                 tone3000Button.setButtonText ({});
-                tone3000Button.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff21473f));
-                tone3000Button.setColour (juce::TextButton::textColourOffId, knobAccent);
+                tone3000Button.setColour (juce::TextButton::buttonColourId, panel.brighter (0.10f));
+                tone3000Button.setColour (juce::TextButton::textColourOffId, accent);
                 tone3000Button.setTooltip ("Choose a NAM tone on TONE3000, then select and download one capture locally.");
                 addAndMakeVisible (tone3000Button);
                 tone3000Button.onClick = [this] { showToneArchitectureMenu(); };
@@ -2081,8 +2085,8 @@ public:
                              juce::dontSendNotification);
             fileName.setFont (namplifiedFontOptions (16.0f, juce::Font::bold));
             fileName.setColour (juce::Label::textColourId, text);
-            fileName.setColour (juce::Label::backgroundColourId, juce::Colour::fromRGB (22, 28, 37));
-            fileName.setColour (juce::Label::outlineColourId, juce::Colour::fromRGB (57, 66, 80));
+            fileName.setColour (juce::Label::backgroundColourId, detailSurface);
+            fileName.setColour (juce::Label::outlineColourId, outline);
             fileName.setBorderSize ({ 1, 8, 1, 8 });
             fileName.setOpaque (false);
             fileName.setJustificationType (juce::Justification::centredLeft);
@@ -2173,7 +2177,7 @@ public:
                     stageName == "Boost Pedal" ? "BOOST" : "NAM CAPTURE");
                 sourceButton->setName (control.id);
                 sourceButton->setClickingTogglesState (false);
-                sourceButton->setColour (juce::TextButton::buttonColourId, juce::Colour::fromRGB (40, 45, 54));
+                sourceButton->setColour (juce::TextButton::buttonColourId, panel);
                 sourceButton->setColour (juce::TextButton::textColourOffId, text);
                 sourceButton->setTooltip ("Switch this block between the built-in boost effects and a NAM capture.");
                 addAndMakeVisible (*sourceButton);
@@ -2245,7 +2249,7 @@ public:
                 slider->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
                 slider->setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
                 slider->setLookAndFeel (&lookAndFeel);
-                slider->setColour (juce::Slider::trackColourId, knobAccent);
+                slider->setColour (juce::Slider::trackColourId, accent);
                 slider->setColour (juce::Slider::textBoxTextColourId, text);
                 slider->setColour (juce::Slider::textBoxBackgroundColourId, panel);
                 slider->setColour (juce::Slider::textBoxOutlineColourId, panel);
@@ -2280,10 +2284,9 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto card = getLocalBounds().toFloat().reduced (1.0f);
-        g.setGradientFill ({ juce::Colour (0xff34312d), card.getTopLeft(),
-                             juce::Colour (0xff282624), card.getBottomLeft(), false });
+        g.setColour (panel);
         g.fillRoundedRectangle (card, 16.0f);
-        g.setColour (juce::Colour (0xff514a41));
+        g.setColour (outline);
         g.drawRoundedRectangle (card, 16.0f, 1.25f);
         drawBlockIcon (g, juce::Rectangle<float> (26.0f, 18.0f, 32.0f, 32.0f));
     }
@@ -2316,7 +2319,7 @@ public:
                                                                juce::PathStrokeType::rounded));
             }
             icon.setStrokeFill (secondaryText);
-            hoverIcon.setStrokeFill (knobAccent);
+            hoverIcon.setStrokeFill (accent);
             expandButton->setImages (&icon, &hoverIcon, &hoverIcon);
             expandButton->setTitle (fullscreen ? "Restore EQ" : "Expand EQ");
             expandButton->setTooltip (fullscreen ? "Return to the signal chain view." : "Expand this graphic EQ to fill the plugin window.");
@@ -2592,7 +2595,7 @@ public:
         const auto logoBounds = bounds.removeFromLeft (logoWidth);
         tone3000Logo->drawWithin (g, logoBounds, juce::RectanglePlacement::centred, 1.0f);
         bounds.removeFromLeft (6.0f);
-        g.setColour (knobAccent);
+        g.setColour (accent);
         g.setFont (namplifiedFontOptions (14.0f, juce::Font::bold));
         g.drawText ("BROWSE", bounds.toNearestInt(), juce::Justification::centred);
     }
@@ -2897,9 +2900,9 @@ private:
                 {
                     sourceButton->setButtonText (isSim ? "NAM CAPTURE" : "BOOST");
                     sourceButton->setColour (juce::TextButton::buttonColourId,
-                                             isSim ? juce::Colour (0xff245348) : juce::Colour (0xff594321));
+                                             isSim ? accentSurface : juce::Colour (0xff594321));
                     sourceButton->setColour (juce::TextButton::textColourOffId,
-                                             isSim ? knobAccent : juce::Colour (0xffffcf72));
+                                             isSim ? accent : juce::Colour (0xffffcf72));
                     sourceButton->setTooltip (isSim ? "NAM capture loaded in this boost slot. Click to switch to the built-in boost."
                                                      : "Built-in Clean Boost / 808 Drive. Click to switch to a NAM capture.");
                 }
@@ -3146,8 +3149,6 @@ public:
             return;
 
         isSelected = selected;
-        iconAnimationStart = selected ? juce::Time::getMillisecondCounterHiRes() : 0.0;
-        startTimerHz (selected ? 60 : 4);
         repaint();
     }
 
@@ -3176,29 +3177,24 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.beginTransparencyLayer (isBlockEnabled() ? 1.0f : 0.32f);
+        const auto enabled = isBlockEnabled();
         const auto r = getLocalBounds().toFloat();
-        const auto cornerRadius = getWidth() < 104 ? 23.0f : 26.0f;
-        g.setColour (isSelected ? tileSurface.interpolatedWith (selectionAccent, 0.25f) : tileSurface);
+        constexpr auto cornerRadius = 10.0f;
+        g.setColour (panel);
         g.fillRoundedRectangle (r, cornerRadius);
-        const auto kind = getModuleKind();
-        const auto ioBlock = kind == ModuleKind::input || kind == ModuleKind::output;
-        const auto borderColour = ioBlock ? juce::Colour::fromRGB (72, 79, 92)
-                                         : getIconColour (kind);
-        if (! isSelected)
-        {
-            g.setColour (borderColour);
-            g.drawRoundedRectangle (r.reduced (2.0f), cornerRadius - 2.0f, 4.0f);
-        }
+        g.setColour (isSelected ? accent : outline);
+        const auto borderWidth = isSelected ? 1.8f : 1.0f;
+        g.drawRoundedRectangle (r.reduced (borderWidth * 0.5f), cornerRadius - borderWidth * 0.5f, borderWidth);
+        g.beginTransparencyLayer (enabled ? 1.0f : 0.48f);
         if (isDragging)
         {
-            g.setColour (selectionAccent.withAlpha (0.18f));
+            g.setColour (accent.withAlpha (0.18f));
             g.fillRoundedRectangle (r.reduced (2.0f), cornerRadius - 2.0f);
-            g.setColour (selectionAccent);
+            g.setColour (accent);
             g.drawRoundedRectangle (r.reduced (1.0f), cornerRadius - 1.0f, 2.5f);
             const auto verticalBranch = parallelRouting
                                      && (stageName.startsWith ("NAM Profile") || stageName.startsWith ("Cab IR"));
-            g.setColour (knobAccent);
+            g.setColour (accent);
             if (verticalBranch)
             {
                 const auto y = dragDirection > 0 ? r.getBottom() - 3.0f : r.getY() + 1.0f;
@@ -3210,18 +3206,25 @@ public:
                 g.fillRoundedRectangle (x, r.getY() + 12.0f, 3.0f, r.getHeight() - 24.0f, 1.5f);
             }
         }
-        const auto iconSize = juce::jmin (30.0f, juce::jmin (r.getWidth(), r.getHeight()) * 0.48f);
-        const auto progress = juce::jlimit (0.0, 1.0,
-            (juce::Time::getMillisecondCounterHiRes() - iconAnimationStart) / iconAnimationDuration);
-        const auto lift = static_cast<float> (std::sin (progress * juce::MathConstants<double>::pi)) * 5.0f;
-        const auto iconOffset = assetRole.isNotEmpty() ? 9.0f : 0.0f;
-        const auto iconBounds = juce::Rectangle<float> (0.0f, 0.0f, iconSize, iconSize)
-                                    .withCentre (r.getCentre()).translated (0.0f, -lift - iconOffset);
+        const auto iconSize = juce::jmin (34.0f, r.getHeight() * 0.48f);
+        const auto hasCaption = getHeight() >= 60;
+        const auto hasSecondLine = assetRole.isNotEmpty() || effectPosition != nullptr;
+        const auto iconOffset = hasSecondLine ? 10.0f : (hasCaption ? 7.0f : 0.0f);
+        const auto iconBounds = juce::Rectangle<float> (iconSize, iconSize)
+                                    .withCentre (r.getCentre()).translated (0.0f, -iconOffset);
+        const auto ink = isSelected ? text : secondaryText;
+        drawModuleIcon (g, iconBounds, getKindForStageName (stageName), ink);
+        if (hasCaption && assetRole.isEmpty())
         {
-            const juce::Graphics::ScopedSaveState iconState (g);
-            g.addTransform (juce::AffineTransform::scale (1.28f, 1.28f,
-                                                           iconBounds.getCentreX(), iconBounds.getCentreY()));
-            drawModuleIcon (g, iconBounds, getModuleKind());
+            auto caption = stageName.toUpperCase();
+            if (stageName == "Noise Gate") caption = "GATE";
+            if (stageName == "Boost Pedal") caption = "BOOST";
+            if (stageName.containsIgnoreCase ("Compressor")) caption = "COMP";
+            g.setColour (ink);
+            g.setFont (namplifiedFontOptions (10.0f, juce::Font::bold));
+            auto area = getLocalBounds().withTop (getHeight() - (effectPosition != nullptr ? 27 : 19))
+                                        .withHeight (13).reduced (3, 0);
+            g.drawFittedText (caption, area, juce::Justification::centred, 1);
         }
         if (assetRole.isNotEmpty())
         {
@@ -3246,22 +3249,10 @@ public:
                 route = secondAmpEnabled->load() >= 0.5f ? "PATH B" : "B OFF";
             g.setColour (secondaryText);
             g.setFont (namplifiedFontOptions (10.0f, juce::Font::bold));
-            g.drawText (route, getLocalBounds().withTop (getHeight() - 26).withTrimmedBottom (9),
+            g.drawText (route, getLocalBounds().withTop (getHeight() - 14).withTrimmedBottom (3),
                         juce::Justification::centred);
         }
         g.endTransparencyLayer();
-
-        if (isSelected)
-        {
-            constexpr auto borderWidth = 4.0f;
-            juce::Path outline;
-            outline.setUsingNonZeroWinding (false);
-            outline.addRoundedRectangle (r, cornerRadius);
-            outline.addRoundedRectangle (r.reduced (borderWidth), cornerRadius - borderWidth);
-            g.setGradientFill ({ selectionAccent.interpolatedWith (juce::Colours::white, 0.48f), r.getTopLeft(),
-                                 selectionAccent, r.getBottomRight(), false });
-            g.fillPath (outline);
-        }
     }
 
     void mouseDown (const juce::MouseEvent& event) override
@@ -3336,9 +3327,7 @@ public:
 
     static void drawStageIcon (juce::Graphics& g, juce::Rectangle<float> bounds, const juce::String& name)
     {
-        const juce::Graphics::ScopedSaveState state (g);
-        g.addTransform (juce::AffineTransform::scale (1.28f, 1.28f, bounds.getCentreX(), bounds.getCentreY()));
-        drawModuleIcon (g, bounds, getKindForStageName (name));
+        drawModuleIcon (g, bounds, getKindForStageName (name), secondaryText);
     }
 
 private:
@@ -3351,213 +3340,132 @@ private:
         return true;
     }
 
-    ModuleKind getModuleKind() const
+    static void drawModuleIcon (juce::Graphics& g, juce::Rectangle<float> bounds, ModuleKind kind, juce::Colour ink)
     {
-        if (stageName == "Input") return ModuleKind::input;
-        if (stageName == "Output") return ModuleKind::output;
-        if (stageName.startsWith ("NAM Profile")) return ModuleKind::nam;
-        if (stageName.startsWith ("Cab IR")) return ModuleKind::ir;
-        if (stageName == "Noise Gate") return ModuleKind::noiseGate;
-        if (stageName.containsIgnoreCase ("Compressor")) return ModuleKind::compressor;
-        if (stageName.containsIgnoreCase ("EQ")) return ModuleKind::equalizer;
-        if (stageName == "Boost Pedal") return ModuleKind::boost;
-        if (stageName == "Delay") return ModuleKind::delay;
-        if (stageName == "Reverb") return ModuleKind::reverb;
-        if (stageName == "Chorus") return ModuleKind::chorus;
-        if (stageName == "Looper") return ModuleKind::looper;
-        return ModuleKind::pedal;
-    }
-
-    static void drawModuleIcon (juce::Graphics& g, juce::Rectangle<float> r, ModuleKind kind)
-    {
-        const auto ink = getIconColour (kind);
+        const juce::Graphics::ScopedSaveState state (g);
+        g.addTransform (juce::AffineTransform::scale (bounds.getWidth() / 24.0f, bounds.getHeight() / 24.0f)
+                            .translated (bounds.getX(), bounds.getY()));
         g.setColour (ink);
-        if (kind == ModuleKind::looper)
+        const juce::PathStrokeType stroke (1.55f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+        const auto draw = [&] (const juce::Path& path) { g.strokePath (path, stroke); };
+        const auto line = [&] (float x1, float y1, float x2, float y2)
         {
-            juce::Path loop;
-            loop.addCentredArc (r.getCentreX(), r.getCentreY(), r.getWidth() * 0.32f,
-                                r.getHeight() * 0.32f, 0.0f, 0.8f, 6.15f, true);
-            g.strokePath (loop, juce::PathStrokeType (2.2f));
-            const auto tip = loop.getCurrentPosition();
-            g.drawLine (tip.x, tip.y, tip.x - 5.5f, tip.y + 3.0f, 2.2f);
-            g.drawLine (tip.x, tip.y, tip.x - 5.0f, tip.y - 3.0f, 2.2f);
-            return;
-        }
-        if (kind == ModuleKind::noiseGate)
-        {
-            const auto box = r.reduced (2.0f, 5.0f);
-            g.drawRoundedRectangle (box, 4.0f, 1.8f);
-            const auto mid = r.getCentreY();
-            juce::Path waveform;
-            waveform.startNewSubPath (r.getX() + 5.0f, mid);
-            waveform.lineTo (r.getX() + 9.0f, mid);
-            waveform.lineTo (r.getX() + 12.0f, mid - 8.0f);
-            waveform.lineTo (r.getX() + 16.0f, mid + 8.0f);
-            waveform.lineTo (r.getX() + 19.0f, mid);
-            waveform.lineTo (r.getX() + 22.0f, mid);
-            waveform.lineTo (r.getX() + 24.0f, mid - 3.0f);
-            waveform.lineTo (r.getX() + 26.0f, mid);
-            waveform.lineTo (r.getRight() - 5.0f, mid);
-            g.strokePath (waveform, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved,
-                                                          juce::PathStrokeType::rounded));
-            g.drawLine (r.getX() + 21.0f, r.getY() + 5.0f, r.getX() + 21.0f, r.getBottom() - 5.0f, 1.5f);
-        }
-        else if (kind == ModuleKind::compressor)
-        {
-            const auto centreY = r.getCentreY();
-            juce::Path inputWave;
-            inputWave.startNewSubPath (r.getX() + 2.0f, centreY);
-            inputWave.lineTo (r.getX() + 4.0f, centreY - 3.0f);
-            inputWave.lineTo (r.getX() + 6.0f, centreY + 5.0f);
-            inputWave.lineTo (r.getX() + 8.0f, centreY - 7.0f);
-            inputWave.lineTo (r.getX() + 10.0f, centreY + 7.0f);
-            inputWave.lineTo (r.getX() + 12.0f, centreY - 5.0f);
-            inputWave.lineTo (r.getX() + 14.0f, centreY);
-            g.strokePath (inputWave, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved,
-                                                           juce::PathStrokeType::rounded));
-            g.drawLine (r.getX() + 14.5f, centreY, r.getX() + 19.0f, centreY, 1.8f);
-            g.drawLine (r.getX() + 16.5f, centreY - 2.0f, r.getX() + 19.0f, centreY, 1.8f);
-            g.drawLine (r.getX() + 16.5f, centreY + 2.0f, r.getX() + 19.0f, centreY, 1.8f);
-            juce::Path outputWave;
-            outputWave.startNewSubPath (r.getX() + 20.0f, centreY);
-            outputWave.lineTo (r.getX() + 22.0f, centreY - 2.0f);
-            outputWave.lineTo (r.getX() + 24.0f, centreY + 3.0f);
-            outputWave.lineTo (r.getX() + 26.0f, centreY - 3.0f);
-            outputWave.lineTo (r.getRight() - 2.0f, centreY);
-            g.strokePath (outputWave, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved,
-                                                            juce::PathStrokeType::rounded));
-        }
-        else if (kind == ModuleKind::boost)
-            drawBoostPedalIcon (g, r, ink);
-        else if (kind == ModuleKind::equalizer)
-        {
-            juce::Path curve;
-            curve.startNewSubPath (r.getX() + 2.0f, r.getCentreY());
-            curve.cubicTo (r.getX() + 8.0f, r.getCentreY(), r.getX() + 7.0f, r.getY() + 2.0f,
-                           r.getCentreX(), r.getCentreY());
-            curve.cubicTo (r.getRight() - 7.0f, r.getBottom() - 2.0f, r.getRight() - 8.0f,
-                           r.getCentreY(), r.getRight() - 2.0f, r.getCentreY());
-            g.strokePath (curve, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved,
-                                                        juce::PathStrokeType::rounded));
-            g.drawLine (r.getX() + 3.0f, r.getBottom() - 3.0f, r.getRight() - 3.0f, r.getBottom() - 3.0f, 1.0f);
-        }
-        else if (kind == ModuleKind::pedal)
-        {
-            g.drawRoundedRectangle (r.reduced (2.0f), 4.0f, 1.5f);
-            for (int i = 0; i < 3; ++i)
-                g.drawEllipse (r.getX() + 4.0f + i * 5.0f, r.getY() + 4.0f, 3.0f, 3.0f, 1.2f);
-            g.drawEllipse (r.getCentreX() - 2.3f, r.getY() + 12.0f, 4.6f, 4.6f, 1.4f);
-        }
-        else if (kind == ModuleKind::nam)
-        {
-            const auto signet = r.reduced (1.0f);
-            g.setColour (knobAccent);
-            g.fillRoundedRectangle (signet, signet.getWidth() * 0.27f);
-            juce::Path monogram;
-            monogram.startNewSubPath (signet.getX() + signet.getWidth() * 0.27f,
-                                      signet.getY() + signet.getHeight() * 0.73f);
-            monogram.lineTo (signet.getX() + signet.getWidth() * 0.27f,
-                             signet.getY() + signet.getHeight() * 0.27f);
-            monogram.lineTo (signet.getX() + signet.getWidth() * 0.73f,
-                             signet.getY() + signet.getHeight() * 0.73f);
-            monogram.lineTo (signet.getX() + signet.getWidth() * 0.73f,
-                             signet.getY() + signet.getHeight() * 0.27f);
-            g.setColour (juce::Colour (0xff201e1c));
-            g.strokePath (monogram, juce::PathStrokeType (juce::jmax (2.0f, signet.getWidth() * 0.09f),
-                                                           juce::PathStrokeType::curved,
-                                                           juce::PathStrokeType::rounded));
-        }
-        else if (kind == ModuleKind::ir)
-        {
-            g.drawEllipse (r.getX() + 2.0f, r.getY() + 2.0f, r.getWidth() - 4.0f, r.getHeight() - 4.0f, 1.5f);
-            g.drawEllipse (r.getCentreX() - 4.0f, r.getCentreY() - 4.0f, 8.0f, 8.0f, 1.4f);
-            g.drawEllipse (r.getCentreX() - 1.3f, r.getCentreY() - 1.3f, 2.6f, 2.6f, 1.2f);
-        }
-        else if (kind == ModuleKind::delay)
-        {
-            const auto centreY = r.getCentreY();
-            for (int echo = 0; echo < 3; ++echo)
-            {
-                const auto x = r.getX() + 5.0f + 7.0f * echo;
-                const auto height = 10.0f - 2.5f * echo;
-                g.drawLine (x, centreY + height, x, centreY - height, 1.5f);
-                g.drawLine (x - 2.5f, centreY - height + 3.0f, x, centreY - height, 1.5f);
-                g.drawLine (x + 2.5f, centreY - height + 3.0f, x, centreY - height, 1.5f);
-            }
-        }
-        else if (kind == ModuleKind::reverb)
-        {
-            juce::Path room;
-            room.startNewSubPath (r.getX() + 4.0f, r.getBottom() - 3.0f);
-            room.lineTo (r.getX() + 4.0f, r.getY() + 4.0f);
-            room.lineTo (r.getRight() - 4.0f, r.getY() + 4.0f);
-            room.lineTo (r.getRight() - 4.0f, r.getBottom() - 3.0f);
-            g.strokePath (room, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved,
-                                                      juce::PathStrokeType::rounded));
-            g.fillEllipse (r.getCentreX() - 1.7f, r.getCentreY() - 1.7f, 3.4f, 3.4f);
-            for (int echo = 0; echo < 3; ++echo)
-            {
-                const auto radius = 5.0f + 3.0f * echo;
-                juce::Path reflection;
-                reflection.addCentredArc (r.getCentreX(), r.getCentreY(), radius, radius, 0.0f,
-                                          -1.25f, 1.25f, true);
-                g.strokePath (reflection, juce::PathStrokeType (1.3f, juce::PathStrokeType::curved,
-                                                                 juce::PathStrokeType::rounded));
-            }
-        }
-        else if (kind == ModuleKind::chorus)
-        {
-            for (int voice = 0; voice < 2; ++voice)
-            {
-                juce::Path wave;
-                for (int step = 0; step <= 24; ++step)
-                {
-                    const auto x = r.getX() + 3.0f + (r.getWidth() - 6.0f) * static_cast<float> (step) / 24.0f;
-                    const auto phase = static_cast<float> (step) * juce::MathConstants<float>::twoPi / 24.0f
-                                     + static_cast<float> (voice) * 1.2f;
-                    const auto y = r.getCentreY() + std::sin (phase) * 6.0f;
-                    if (step == 0) wave.startNewSubPath (x, y);
-                    else wave.lineTo (x, y);
-                }
-                g.strokePath (wave, juce::PathStrokeType (voice == 0 ? 1.7f : 1.1f,
-                                                           juce::PathStrokeType::curved,
-                                                           juce::PathStrokeType::rounded));
-            }
-        }
-        else if (kind == ModuleKind::input || kind == ModuleKind::output)
-        {
-            g.drawRoundedRectangle (r.reduced (2.0f, 5.0f), 3.0f, 1.5f);
-            const auto mid = r.getCentreY();
-            // The output port points out of the block (180 degrees from input).
-            const auto startX = r.getX() + 5.0f;
-            const auto endX = r.getRight() - 5.0f;
-            const auto tipX = r.getRight() - 4.0f;
-            const auto wingX = tipX - 4.0f;
-            g.drawLine (startX, mid, endX, mid, 1.5f);
-            g.drawLine (wingX, mid - 3.0f, tipX, mid, 1.5f);
-            g.drawLine (wingX, mid + 3.0f, tipX, mid, 1.5f);
-        }
-    }
+            juce::Path path;
+            path.startNewSubPath (x1, y1);
+            path.lineTo (x2, y2);
+            draw (path);
+        };
 
-    static juce::Colour getIconColour (ModuleKind kind)
-    {
+        juce::Path path;
         switch (kind)
         {
             case ModuleKind::input:
-            case ModuleKind::output: return juce::Colour (0xffaab6c9);
-            case ModuleKind::noiseGate: return juce::Colour (0xffb7a3fa);
-            case ModuleKind::compressor: return juce::Colour (0xffff9b5b);
-            case ModuleKind::boost: return juce::Colour (0xffffd06f);
-            case ModuleKind::equalizer: return juce::Colour (0xffb69cff);
-            case ModuleKind::nam: return knobAccent;
-            case ModuleKind::ir: return juce::Colour (0xffec8ed2);
-            case ModuleKind::delay: return juce::Colour (0xff5bc5ef);
-            case ModuleKind::reverb: return juce::Colour (0xffa792f5);
-            case ModuleKind::looper: return juce::Colour (0xffc8a0e1);
-            case ModuleKind::chorus: return juce::Colour (0xffef8fb4);
-            case ModuleKind::pedal: return juce::Colour (0xff80d790);
+                g.drawRoundedRectangle (4.0f, 9.0f, 10.0f, 6.0f, 1.4f, 1.55f);
+                line (2.0f, 12.0f, 4.0f, 12.0f);
+                line (14.0f, 12.0f, 22.0f, 12.0f);
+                line (18.0f, 10.5f, 18.0f, 13.5f);
+                break;
+            case ModuleKind::output:
+                path.startNewSubPath (3.0f, 9.0f);
+                path.lineTo (7.0f, 9.0f);
+                path.lineTo (12.0f, 5.0f);
+                path.lineTo (12.0f, 19.0f);
+                path.lineTo (7.0f, 15.0f);
+                path.lineTo (3.0f, 15.0f);
+                path.closeSubPath();
+                draw (path);
+                for (int i = 0; i < 2; ++i)
+                {
+                    juce::Path wave;
+                    const auto x = 15.0f + 4.0f * static_cast<float> (i);
+                    wave.startNewSubPath (x, 8.0f - 2.0f * static_cast<float> (i));
+                    wave.quadraticTo (x + 5.0f, 12.0f, x, 16.0f + 2.0f * static_cast<float> (i));
+                    draw (wave);
+                }
+                break;
+            case ModuleKind::noiseGate:
+                path.startNewSubPath (3.0f, 17.0f);
+                path.lineTo (8.0f, 17.0f);
+                path.lineTo (14.0f, 7.0f);
+                path.lineTo (21.0f, 7.0f);
+                draw (path);
+                break;
+            case ModuleKind::compressor:
+                path.startNewSubPath (4.0f, 20.0f);
+                path.lineTo (12.0f, 9.0f);
+                path.lineTo (21.0f, 5.0f);
+                draw (path);
+                line (12.0f, 13.0f, 12.0f, 20.0f);
+                break;
+            case ModuleKind::boost:
+                path.startNewSubPath (3.0f, 13.0f);
+                path.cubicTo (7.0f, 13.0f, 7.0f, 5.0f, 11.0f, 5.0f);
+                path.cubicTo (15.0f, 5.0f, 15.0f, 19.0f, 19.0f, 19.0f);
+                path.lineTo (22.0f, 19.0f);
+                draw (path);
+                break;
+            case ModuleKind::equalizer:
+                for (int i = 0; i < 3; ++i)
+                {
+                    const auto x = 5.0f + 7.0f * static_cast<float> (i);
+                    const auto y = i == 1 ? 8.0f : (i == 0 ? 14.0f : 11.0f);
+                    line (x, 4.0f, x, y - 2.5f);
+                    line (x, y + 2.5f, x, 20.0f);
+                    line (x - 2.5f, y, x + 2.5f, y);
+                }
+                break;
+            case ModuleKind::nam:
+                g.drawRoundedRectangle (2.5f, 8.0f, 19.0f, 12.0f, 2.0f, 1.55f);
+                path.startNewSubPath (8.0f, 8.0f);
+                path.cubicTo (8.0f, 3.0f, 16.0f, 3.0f, 16.0f, 8.0f);
+                draw (path);
+                line (3.0f, 13.0f, 21.0f, 13.0f);
+                for (int i = 0; i < 4; ++i)
+                    g.fillEllipse (6.0f + 3.5f * static_cast<float> (i), 15.5f, 1.6f, 1.6f);
+                break;
+            case ModuleKind::ir:
+                g.drawRoundedRectangle (3.0f, 3.0f, 18.0f, 18.0f, 2.0f, 1.55f);
+                for (const auto x : { 6.0f, 13.5f })
+                    for (const auto y : { 6.0f, 13.5f })
+                        g.drawEllipse (x, y, 4.5f, 4.5f, 1.55f);
+                break;
+            case ModuleKind::delay:
+                for (int i = 0; i < 3; ++i)
+                {
+                    const auto x = 4.0f + 6.0f * static_cast<float> (i);
+                    juce::Path echo;
+                    echo.startNewSubPath (x, 4.0f + static_cast<float> (i));
+                    echo.quadraticTo (x + 8.0f, 12.0f, x, 20.0f - static_cast<float> (i));
+                    draw (echo);
+                }
+                break;
+            case ModuleKind::reverb:
+                line (3.0f, 5.0f, 21.0f, 9.0f);
+                line (3.0f, 12.0f, 21.0f, 12.0f);
+                line (3.0f, 19.0f, 21.0f, 15.0f);
+                break;
+            case ModuleKind::chorus:
+                for (const auto y : { 9.0f, 15.0f })
+                {
+                    juce::Path wave;
+                    wave.startNewSubPath (3.0f, y);
+                    wave.cubicTo (6.0f, y - 10.0f, 9.0f, y - 5.0f, 12.0f, y);
+                    wave.cubicTo (15.0f, y + 5.0f, 18.0f, y + 10.0f, 21.0f, y);
+                    draw (wave);
+                }
+                break;
+            case ModuleKind::looper:
+                path.addCentredArc (12.0f, 12.0f, 8.0f, 8.0f, 0.0f, 0.7f, 6.1f, true);
+                draw (path);
+                line (10.55f, 4.13f, 7.0f, 3.0f);
+                line (10.55f, 4.13f, 8.7f, 7.0f);
+                break;
+            case ModuleKind::pedal:
+                g.drawRoundedRectangle (6.0f, 3.0f, 12.0f, 18.0f, 2.0f, 1.55f);
+                line (8.5f, 9.0f, 15.5f, 9.0f);
+                g.drawEllipse (10.0f, 13.0f, 4.0f, 4.0f, 1.55f);
+                break;
         }
-        return knobAccent;
     }
 
     void updateAssetCaption()
@@ -3579,17 +3487,9 @@ private:
     void timerCallback() override
     {
         if (isShowing()) updateAssetCaption();
-        if (iconAnimationStart != 0.0
-            && juce::Time::getMillisecondCounterHiRes() - iconAnimationStart >= iconAnimationDuration)
-        {
-            iconAnimationStart = 0.0;
-            startTimerHz (4);
-        }
         repaint();
     }
 
-    static constexpr double iconAnimationDuration = 210.0;
-    double iconAnimationStart = 0.0;
     const std::atomic<float>* effectPosition = nullptr;
     const std::atomic<float>* firstAmpEnabled = nullptr;
     const std::atomic<float>* secondAmpEnabled = nullptr;
@@ -3832,7 +3732,7 @@ private:
     void drawArrow (juce::Graphics& g, juce::Point<float> start, juce::Point<float> end,
                     float thickness = 3.0f) const
     {
-        const auto base = juce::Colour (0xff9671d4);
+        const auto base = juce::Colour (0xff6a6862);
         g.setColour (base);
         g.drawLine ({ start, end }, thickness);
 
@@ -3846,10 +3746,8 @@ private:
             if (light <= 0.01f)
                 continue;
 
-            g.setColour (juce::Colour (0xffd9bdff).withAlpha (light * 0.25f));
-            g.drawLine ({ from, to }, thickness + 4.0f);
-            g.setColour (base.interpolatedWith (juce::Colour (0xfff2e6ff), light));
-            g.drawLine ({ from, to }, thickness + light);
+            g.setColour (base.interpolatedWith (secondaryText, light * 0.42f));
+            g.drawLine ({ from, to }, thickness);
         }
     }
 
@@ -4123,10 +4021,9 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto area = getLocalBounds().toFloat().reduced (1.0f);
-        g.setGradientFill ({ juce::Colour (0xff30263e), area.getCentreX(), area.getY(),
-                             chainSurface, area.getRight(), area.getBottom(), true });
+        g.setColour (chainSurface);
         g.fillRoundedRectangle (area, 18.0f);
-        g.setColour (juce::Colour (0xff48423a));
+        g.setColour (outline);
         g.drawRoundedRectangle (area, 18.0f, 1.25f);
         const auto now = juce::Time::getMillisecondCounterHiRes();
         drawLevelMeter (g, 25.0f, audioProcessor.getInputPeak(), "INPUT", now < inputClipUntilMs);
@@ -4213,7 +4110,7 @@ private:
         const juce::Rectangle<float> track (x, trackTop, 16.0f, juce::jmax (0.0f, trackBottom - trackTop));
         if (track.isEmpty())
             return;
-        g.setColour (juce::Colour::fromRGB (35, 43, 53));
+        g.setColour (detailSurface);
         g.fillRoundedRectangle (track, 5.0f);
         const auto orange = juce::Colour (0xffffa24f);
         const auto red = juce::Colour (0xffff514e);
@@ -4236,7 +4133,7 @@ private:
                 g.fillRect (lit);
             }
         };
-        drawZone (-60.0f, -6.0f, knobAccent);
+        drawZone (-60.0f, -6.0f, accent);
         drawZone (-6.0f, 0.0f, orange);
         drawZone (0.0f, 6.0f, red);
         if (clipped)
@@ -4423,17 +4320,17 @@ public:
         icon.setImage (juce::ImageCache::getFromMemory (
             BinaryData::NAMplifiedAppIcon_png, BinaryData::NAMplifiedAppIcon_pngSize));
         addAndMakeVisible (icon);
-        styleLabel (brand, "NAMPLIFIED", 12.0f, knobAccent, true);
-        styleLabel (heading, name, 27.0f, juce::Colour (0xffeef2f7), true);
+        styleLabel (brand, "NAMPLIFIED", 12.0f, accent, true);
+        styleLabel (heading, name, 27.0f, text, true);
     }
 
     void paint (juce::Graphics& g) override
     {
         g.fillAll (juce::Colours::black.withAlpha (0.64f));
         const auto frame = panel().toFloat();
-        g.setColour (juce::Colour (0xff242220));
+        g.setColour (NAMplifiedPalette::panel);
         g.fillRoundedRectangle (frame, 16.0f);
-        g.setColour (juce::Colour (0xff514a41));
+        g.setColour (outline);
         g.drawRoundedRectangle (frame.reduced (0.5f), 16.0f, 1.0f);
         g.drawHorizontalLine (panel().getY() + 87, frame.getX() + 24.0f, frame.getRight() - 24.0f);
     }
@@ -4465,7 +4362,7 @@ protected:
     }
 
     void styleLabel (juce::Label& label, const juce::String& content, float size,
-                     juce::Colour colour = juce::Colour (0xffc5cfdd), bool bold = false)
+                     juce::Colour colour = secondaryText, bool bold = false)
     {
         label.setText (content, juce::dontSendNotification);
         label.setFont (namplifiedFontOptions (size, bold ? juce::Font::bold : juce::Font::plain));
@@ -4499,12 +4396,12 @@ public:
         field.setColour (juce::TextEditor::backgroundColourId, background);
         field.setColour (juce::TextEditor::textColourId, text);
         field.setColour (juce::TextEditor::outlineColourId, secondaryText.withAlpha (0.32f));
-        field.setColour (juce::TextEditor::focusedOutlineColourId, knobAccent);
+        field.setColour (juce::TextEditor::focusedOutlineColourId, accent);
         field.setText (suggestedName, false);
         addAndMakeVisible (field);
         addAndMakeVisible (cancel);
         addAndMakeVisible (save);
-        save.setColour (juce::TextButton::buttonColourId, knobAccent);
+        save.setColour (juce::TextButton::buttonColourId, accent);
         save.setColour (juce::TextButton::textColourOffId, background);
         cancel.onClick = [this] { dismiss(); };
         field.onEscapeKey = [this] { dismiss(); };
@@ -4567,14 +4464,14 @@ public:
     explicit NAMplifiedAboutDialog (juce::Component& parent)
         : NAMplifiedDialog (parent, "About NAMplified", 560, 386)
     {
-        styleLabel (description, "Neural Amp Modeling Workstation", 20.0f, juce::Colour (0xffeef2f7), true);
+        styleLabel (description, "Neural Amp Modeling Workstation", 20.0f, text, true);
         styleLabel (credit, "Free, open-source amp and effects plugin.\nCreated by sedosa.", 16.0f);
-        styleLabel (licenseTitle, "LICENSE", 13.0f, knobAccent, true);
+        styleLabel (licenseTitle, "LICENSE", 13.0f, accent, true);
         styleLabel (license, "Project code: AGPL-3.0. Captures, IRs and third-party assets remain under their respective licenses. Retain required attribution.", 15.0f);
         for (auto* link : { &projectLink, &tipLink, &tone3000Link })
         {
             link->setFont (license.getFont(), false);
-            link->setColour (juce::HyperlinkButton::textColourId, knobAccent);
+            link->setColour (juce::HyperlinkButton::textColourId, accent);
             link->setJustificationType (juce::Justification::centredLeft);
             addAndMakeVisible (*link);
         }
@@ -4613,13 +4510,13 @@ public:
     {
         setHeadingFont (namplifiedDisplayFontOptions (29.0f));
         setWantsKeyboardFocus (true);
-        styleLabel (position, {}, 14.0f, knobAccent, true);
-        styleLabel (title, {}, 24.0f, juce::Colour (0xffeef2f7), true);
+        styleLabel (position, {}, 14.0f, accent, true);
+        styleLabel (title, {}, 24.0f, text, true);
         styleLabel (instructions, {}, 16.0f);
         styleLabel (alternative, {}, 15.0f, secondaryText);
         for (auto& node : nodes)
         {
-            styleLabel (node, {}, 15.0f, juce::Colour (0xffeef2f7), true);
+            styleLabel (node, {}, 15.0f, text, true);
             node.setJustificationType (juce::Justification::centred);
         }
 
@@ -4630,7 +4527,7 @@ public:
             button->setExplicitFocusOrder (focusOrder++);
             addAndMakeVisible (*button);
         }
-        next.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff514069));
+        next.setColour (juce::TextButton::buttonColourId, accentSurface);
         previous.setTooltip ("Go back one step in the guide.");
         close.setTooltip ("Close the guide and return to the capture dialog.");
         previous.onClick = [this] { showPage (page - 1); };
@@ -4649,7 +4546,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         NAMplifiedDialog::paint (g);
-        g.setColour (juce::Colour (0xff191620));
+        g.setColour (detailSurface);
         g.fillRoundedRectangle (diagram.toFloat(), 10.0f);
 
         for (size_t i = 0; i < nodes.size(); ++i)
@@ -4660,19 +4557,19 @@ public:
                 const auto start = static_cast<float> (nodes[i - 1].getRight()) + 5.0f;
                 const auto end = node.getX() - 5.0f;
                 const auto y = node.getCentreY();
-                g.setColour (knobAccent);
+                g.setColour (accent);
                 g.drawArrow ({ start, y, end, y }, 1.5f, 6.0f, 7.0f);
             }
-            g.setColour (i == 1 ? juce::Colour (0xff47355e) : juce::Colour (0xff2b2435));
+            g.setColour (i == 1 ? accentSurface : NAMplifiedPalette::panel);
             g.fillRoundedRectangle (node, 7.0f);
-            g.setColour (knobAccent.withAlpha (i == 1 ? 0.65f : 0.28f));
+            g.setColour (accent.withAlpha (i == 1 ? 0.65f : 0.28f));
             g.drawRoundedRectangle (node.reduced (0.5f), 7.0f, 1.0f);
         }
 
         const auto width = static_cast<float> (diagram.getWidth()) / static_cast<float> (pages.size());
         for (size_t i = 0; i < pages.size(); ++i)
         {
-            g.setColour (knobAccent.withAlpha (i <= page ? 0.85f : 0.20f));
+            g.setColour (accent.withAlpha (i <= page ? 0.85f : 0.20f));
             g.fillRoundedRectangle (static_cast<float> (diagram.getX()) + width * static_cast<float> (i),
                                     static_cast<float> (diagram.getBottom() + 9), width - 4.0f, 3.0f, 1.5f);
         }
@@ -4801,12 +4698,12 @@ public:
         setHeadingFont (namplifiedDisplayFontOptions (29.0f));
         processor.stopAudition();
         session.open();
-        styleLabel (muteStatus, "Signal chain muted", 14.0f, knobAccent, true);
+        styleLabel (muteStatus, "Signal chain muted", 14.0f, accent, true);
         muteStatus.setJustificationType (juce::Justification::centred);
-        styleLabel (captureHeading, "Capture hardware", 17.0f, knobAccent, true);
-        styleLabel (trainingHeading, "Local training", 17.0f, knobAccent, true);
-        styleLabel (comparisonHeading, "Compare with your guitar DI", 17.0f, knobAccent, true);
-        styleLabel (rigHeading, "Save to your rig", 17.0f, knobAccent, true);
+        styleLabel (captureHeading, "Capture hardware", 17.0f, accent, true);
+        styleLabel (trainingHeading, "Local training", 17.0f, accent, true);
+        styleLabel (comparisonHeading, "Compare with your guitar DI", 17.0f, accent, true);
+        styleLabel (rigHeading, "Save to your rig", 17.0f, accent, true);
         styleLabel (passageLabel, "Detected differences", 14.0f);
         styleLabel (diInputLabel, "DI input", 14.0f);
         styleLabel (routingHint, "Connect interface out to gear in, then return a line out or mic to the interface.", 14.0f);
@@ -4815,11 +4712,11 @@ public:
         styleLabel (sendLabel, "Interface output (send)", 15.0f);
         styleLabel (returnLabel, "Interface input (return)", 15.0f);
         styleLabel (levelLabel, "Send level", 15.0f);
-        styleLabel (status, {}, 15.0f, knobAccent);
-        styleLabel (routingPreview, {}, 14.0f, knobAccent);
+        styleLabel (status, {}, 15.0f, accent);
+        styleLabel (routingPreview, {}, 14.0f, accent);
         styleLabel (exitHint, "Disconnect the capture loop before closing to resume live monitoring.", 14.0f);
         help.setFont (juce::Font (namplifiedFontOptions (14.0f)), false, juce::Justification::right);
-        help.setColour (juce::HyperlinkButton::textColourId, knobAccent);
+        help.setColour (juce::HyperlinkButton::textColourId, accent);
         addAndMakeVisible (help);
         addAndMakeVisible (send);
         addAndMakeVisible (returnInput);
@@ -4894,7 +4791,7 @@ public:
         addButton (showGuide, [this] { guide.open(); });
         addChildComponent (guide);
         showGuide.setTooltip ("Open the illustrated Create NAM guide.");
-        showGuide.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff514069));
+        showGuide.setColour (juce::TextButton::buttonColourId, accentSurface);
 
         help.setTooltip ("Open the official Neural Amp Modeler trainer guide in your browser.");
         send.setTooltip ("Choose the interface output physically connected to your gear's input.");
@@ -4926,7 +4823,7 @@ public:
         close.setTooltip ("Close the capture window and resume live monitoring. Disconnect the capture loop first.");
 
         for (auto* button : { &record, &train, &setup, &findDifferences, &useModel })
-            button->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff514069));
+            button->setColour (juce::TextButton::buttonColourId, accentSurface);
 
         int focusOrder = 1;
         for (auto* control : std::initializer_list<juce::Component*> {
@@ -4956,13 +4853,13 @@ public:
     {
         NAMplifiedDialog::paint (g);
         const auto bounds = muteStatus.getBounds().toFloat();
-        g.setColour (knobAccent.withAlpha (0.12f));
+        g.setColour (accent.withAlpha (0.12f));
         g.fillRoundedRectangle (bounds, 6.0f);
-        g.setColour (knobAccent.withAlpha (0.4f));
+        g.setColour (accent.withAlpha (0.4f));
         g.drawRoundedRectangle (bounds.reduced (0.5f), 6.0f, 1.0f);
 
         const auto frame = panel();
-        g.setColour (knobAccent.withAlpha (0.19f));
+        g.setColour (accent.withAlpha (0.19f));
         for (auto* heading : { &trainingHeading, &comparisonHeading, &rigHeading })
             g.drawHorizontalLine (heading->getY() - 5, static_cast<float> (frame.getX() + 24),
                                  static_cast<float> (frame.getRight() - 24));
@@ -6035,7 +5932,7 @@ public:
         auto xml = juce::AudioProcessor::getXmlFromBinary (original.getData(), static_cast<int> (original.getSize()));
         base = juce::ValueTree::fromXml (*xml);
         styleLabel (source, "Load or record a dry guitar take.", 16.0f);
-        styleLabel (status, "Pick captures or cabinet IRs, then listen to A or B.", 16.0f, knobAccent);
+        styleLabel (status, "Pick captures or cabinet IRs, then listen to A or B.", 16.0f, accent);
         styleLabel (volumeLabel, "Compare volume", 15.0f);
         volume.setName ("Compare volume");
         volume.setSliderStyle (juce::Slider::LinearHorizontal);
@@ -6060,7 +5957,7 @@ public:
         {
             auto& rig = rigs[i];
             const auto letter = i == 0 ? "A" : "B";
-            styleLabel (rig.title, "RIG " + juce::String (letter), 16.0f, knobAccent, true);
+            styleLabel (rig.title, "RIG " + juce::String (letter), 16.0f, accent, true);
             rig.routing.addItemList ({ "Series", "Parallel (Paired IRs)", "Parallel (Shared IR 1)" }, 1);
             rig.routing.setSelectedId (value ("ampRouting") ? (value ("parallelIRMode") ? 3 : 2) : 1,
                                        juce::dontSendNotification);
@@ -6124,7 +6021,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         NAMplifiedDialog::paint (g);
-        g.setColour (juce::Colour (0xff191817));
+        g.setColour (detailSurface);
         for (int i = 0; i < 2; ++i)
             g.fillRoundedRectangle (rigBounds (i).toFloat(), 10.0f);
     }
@@ -6634,7 +6531,7 @@ public:
         : NAMplifiedDialog (parent, "Preset Builder (Beta)", 720, 650),
           juce::Thread ("NAMplified Preset Builder"), audioProcessor (processor), closeDialog (std::move (onClose))
     {
-        styleLabel (modelLabel, "LOCAL AI MODEL", 15.0f, knobAccent, true);
+        styleLabel (modelLabel, "LOCAL AI MODEL", 15.0f, accent, true);
         styleLabel (setupNotice, managedModel().getSize() == modelBytes && managedServer().existsAsFile()
             ? "Local files: ~/Library/Application Support/NAMplified/Preset Builder"
             : "Your first Build asks to download the local model and runtime (about 2.5 GB).",
@@ -6647,12 +6544,12 @@ public:
             if (! setupFolder().startAsProcess())
                 setupFolder().revealToUser();
         };
-        styleLabel (promptLabel, "Describe your guitar sound", 16.0f, juce::Colour (0xffeef2f7), true);
-        styleLabel (diLabel, "DI INPUT", 14.0f, knobAccent, true);
+        styleLabel (promptLabel, "Describe your guitar sound", 16.0f, text, true);
+        styleLabel (diLabel, "DI INPUT", 14.0f, accent, true);
         styleLabel (help, "With a dry DI: compare Original, A and B. Without DI: Build applies one preset.\n"
                           "Record up to 20 seconds or load a guitar WAV without amp, cab or effects.", 15.0f);
-        styleLabel (auditionLabel, "AUDITION", 14.0f, knobAccent, true);
-        styleLabel (status, "Build starts a local AI server. Closing this window stops it.", 17.0f, knobAccent, true);
+        styleLabel (auditionLabel, "AUDITION", 14.0f, accent, true);
+        styleLabel (status, "Build starts a local AI server. Closing this window stops it.", 17.0f, accent, true);
         styleLabel (durationHint, "Building locally can take several minutes.", 15.0f);
         styleLabel (recommendationLabel, {}, 15.0f);
         recommendationLabel.setVisible (false);
@@ -6662,21 +6559,21 @@ public:
             juce::URL ("https://www.tone3000.com/search").withParameter ("q", suggestedSearch).launchInDefaultBrowser();
         };
         searchToneButton.setTooltip ("Search TONE3000 for the suggested capture");
-        styleLabel (elapsedLabel, {}, 14.0f, knobAccent);
+        styleLabel (elapsedLabel, {}, 14.0f, accent);
         elapsedLabel.setJustificationType (juce::Justification::centredRight);
         elapsedLabel.setVisible (false);
         for (auto* field : { &promptEditor })
         {
             field->setFont (namplifiedFontOptions (16.0f));
             field->setIndents (12, 8);
-            field->setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff191817));
-            field->setColour (juce::TextEditor::outlineColourId, juce::Colour (0xff435061));
-            field->setColour (juce::TextEditor::focusedOutlineColourId, knobAccent);
+            field->setColour (juce::TextEditor::backgroundColourId, detailSurface);
+            field->setColour (juce::TextEditor::outlineColourId, outline);
+            field->setColour (juce::TextEditor::focusedOutlineColourId, accent);
             addAndMakeVisible (*field);
         }
         promptEditor.setMultiLine (true, true);
         promptEditor.setReturnKeyStartsNewLine (true);
-        promptEditor.setTextToShowWhenEmpty ("Warm clean tone with a little chorus", juce::Colour (0xff9baabb));
+        promptEditor.setTextToShowWhenEmpty ("Warm clean tone with a little chorus", secondaryText);
         addAction ("Load DI WAV", { 0, 0, 114, 34 });
         addAction ("Record DI", { 122, 0, 104, 34 });
         addAction ("Choose Library", { 516, 0, 156, 34 });
@@ -6714,10 +6611,10 @@ public:
         getButton ("Cancel")->onClick = [this] { cancelJob(); };
         getButton ("Cancel")->setVisible (false);
         progressBar.setPercentageDisplay (false);
-        progressBar.setColour (juce::ProgressBar::foregroundColourId, knobAccent);
-        progressBar.setColour (juce::ProgressBar::backgroundColourId, juce::Colour (0xff26323b));
+        progressBar.setColour (juce::ProgressBar::foregroundColourId, accent);
+        progressBar.setColour (juce::ProgressBar::backgroundColourId, NAMplifiedPalette::panel.brighter (0.10f));
         addChildComponent (progressBar);
-        getButton ("Build")->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff23483e));
+        getButton ("Build")->setColour (juce::TextButton::buttonColourId, accentSurface);
         getButton ("Build")->onClick = [this] { build(); };
         getButton ("Load DI WAV")->onClick = [this] { chooseDI(); };
         recordButton = getButton ("Record DI");
@@ -8210,6 +8107,7 @@ NAMplifiedAudioProcessorEditor::NAMplifiedAudioProcessorEditor (NAMplifiedAudioP
     brandIcon.setImagePlacement (juce::RectanglePlacement::centred);
     brandIcon.setTooltip ("NAMplified 2");
     addAndMakeVisible (brandIcon);
+    title.getProperties().set ("namBrandTitle", true);
     title.setText ("NAMPLIFIED 2", juce::dontSendNotification);
     title.setJustificationType (juce::Justification::centredLeft);
     title.setFont (namplifiedDisplayFontOptions (39.0f));
@@ -8235,8 +8133,8 @@ NAMplifiedAudioProcessorEditor::NAMplifiedAudioProcessorEditor (NAMplifiedAudioP
     pitchSlider.setName ("pitchSemitones");
     pitchSlider.setSliderStyle (juce::Slider::LinearHorizontal);
     pitchSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    pitchSlider.setColour (juce::Slider::trackColourId, knobAccent);
-    pitchSlider.setColour (juce::Slider::thumbColourId, knobAccent);
+    pitchSlider.setColour (juce::Slider::trackColourId, accent);
+    pitchSlider.setColour (juce::Slider::thumbColourId, accent);
     pitchSlider.setTooltip ("Pitch shift in semitones. Centre is unchanged pitch.");
     addAndMakeVisible (pitchSlider);
     pitchAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
@@ -8267,7 +8165,7 @@ NAMplifiedAudioProcessorEditor::NAMplifiedAudioProcessorEditor (NAMplifiedAudioP
     masterVolumeSlider.setSliderStyle (juce::Slider::LinearHorizontal);
     masterVolumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     masterVolumeSlider.setLookAndFeel (editorLookAndFeel.get());
-    masterVolumeSlider.setColour (juce::Slider::trackColourId, knobAccent);
+    masterVolumeSlider.setColour (juce::Slider::trackColourId, accent);
     masterVolumeSlider.setColour (juce::Slider::textBoxTextColourId, text);
     masterVolumeSlider.setColour (juce::Slider::textBoxBackgroundColourId, panel);
     masterVolumeSlider.setColour (juce::Slider::textBoxOutlineColourId, panel);
@@ -8303,7 +8201,7 @@ NAMplifiedAudioProcessorEditor::NAMplifiedAudioProcessorEditor (NAMplifiedAudioP
                                                            juce::PathStrokeType::rounded));
         }
         icon.setStrokeFill (secondaryText);
-        hoverIcon.setStrokeFill (knobAccent);
+        hoverIcon.setStrokeFill (accent);
         button.setEdgeIndent (8);
         button.setImages (&icon, &hoverIcon, &hoverIcon);
     };
@@ -8395,7 +8293,7 @@ NAMplifiedAudioProcessorEditor::NAMplifiedAudioProcessorEditor (NAMplifiedAudioP
     menuIcon.setPath (menuLines);
     menuIcon.setFill (text);
     armedMenuIcon.setPath (menuLines);
-    armedMenuIcon.setFill (knobAccent);
+    armedMenuIcon.setFill (accent);
     headerMenuButton.setEdgeIndent (11);
     headerMenuButton.setColour (juce::DrawableButton::backgroundOnColourId, juce::Colours::transparentBlack);
     headerMenuButton.setImages (&menuIcon, nullptr, nullptr, nullptr, &armedMenuIcon);
@@ -8464,7 +8362,7 @@ NAMplifiedAudioProcessorEditor::NAMplifiedAudioProcessorEditor (NAMplifiedAudioP
         activeIcon.setFill (juce::Colours::transparentBlack);
         activeIcon.setStrokeType (juce::PathStrokeType (1.6f));
         icon.setStrokeFill (secondaryText);
-        activeIcon.setStrokeFill (knobAccent);
+        activeIcon.setStrokeFill (accent);
         button.setImages (&icon, &activeIcon, &activeIcon, nullptr, &activeIcon);
         button.setTooltip (tooltip);
         button.onClick = [this, mode]
@@ -8510,16 +8408,16 @@ NAMplifiedAudioProcessorEditor::NAMplifiedAudioProcessorEditor (NAMplifiedAudioP
     ampCrossoverButton.setTooltip ("Enable a 4th-order crossover in parallel mode: AMP 1 carries lows, AMP 2 carries highs. It is bypassed when only one amp is active.");
     ampCrossoverButton.setClickingTogglesState (true);
     ampCrossoverButton.setColour (juce::TextButton::buttonColourId, panel);
-    ampCrossoverButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour::fromRGB (24, 72, 61));
+    ampCrossoverButton.setColour (juce::TextButton::buttonOnColourId, accentSurface);
     ampCrossoverButton.setColour (juce::TextButton::textColourOffId, text);
-    ampCrossoverButton.setColour (juce::TextButton::textColourOnId, knobAccent);
+    ampCrossoverButton.setColour (juce::TextButton::textColourOnId, accent);
     addAndMakeVisible (ampCrossoverButton);
     ampCrossoverAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         processor.parameters, "ampCrossoverOn", ampCrossoverButton);
     ampCrossoverSlider.setSliderStyle (juce::Slider::LinearHorizontal);
     ampCrossoverSlider.setName ("ampCrossoverFreq");
     ampCrossoverSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    ampCrossoverSlider.setColour (juce::Slider::trackColourId, knobAccent);
+    ampCrossoverSlider.setColour (juce::Slider::trackColourId, accent);
     addAndMakeVisible (ampCrossoverSlider);
     ampCrossoverSliderAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         processor.parameters, "ampCrossoverFreq", ampCrossoverSlider);
@@ -8549,7 +8447,7 @@ NAMplifiedAudioProcessorEditor::NAMplifiedAudioProcessorEditor (NAMplifiedAudioP
     blendSlider.setRange (0.0, 1.0);
     blendSlider.setName ("irParallelBlend");
     blendSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-    blendSlider.setColour (juce::Slider::trackColourId, knobAccent);
+    blendSlider.setColour (juce::Slider::trackColourId, accent);
     blendSlider.setColour (juce::Slider::textBoxTextColourId, text);
     blendSlider.setColour (juce::Slider::textBoxBackgroundColourId, panel);
     blendSlider.setColour (juce::Slider::textBoxOutlineColourId, panel);
@@ -8589,12 +8487,9 @@ NAMplifiedAudioProcessorEditor::~NAMplifiedAudioProcessorEditor()
 
 void NAMplifiedAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    const auto bounds = getLocalBounds().toFloat();
-    g.setGradientFill ({ juce::Colour (0xff392b4c), bounds.getTopLeft(),
-                         background, bounds.getBottomRight(), false });
-    g.fillRect (bounds);
-    g.setColour (knobAccent);
-    g.fillRect (getLocalBounds().removeFromTop (3));
+    g.fillAll (background);
+    g.setColour (outline);
+    g.drawHorizontalLine (80, 20.0f, static_cast<float> (getWidth() - 20));
 }
 
 void NAMplifiedAudioProcessorEditor::resized()
@@ -8986,7 +8881,7 @@ void NAMplifiedAudioProcessorEditor::showDeletePresetPrompt()
     alert->addButton ("Delete", 1);
     alert->addButton ("Cancel", 0);
     alert->getButton ("Delete")->setColour (juce::TextButton::buttonColourId, juce::Colour::fromRGB (91, 43, 49));
-    alert->getButton ("Cancel")->setColour (juce::TextButton::buttonColourId, juce::Colour::fromRGB (40, 45, 54));
+    alert->getButton ("Cancel")->setColour (juce::TextButton::buttonColourId, panel);
     juce::Component::SafePointer<NAMplifiedAudioProcessorEditor> safeThis (this);
     alert->enterModalState (true, juce::ModalCallbackFunction::create ([safeThis, name, alert] (int result)
     {

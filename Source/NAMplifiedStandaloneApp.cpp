@@ -1,3 +1,4 @@
+#include "NAMplifiedPalette.h"
 #include <juce_core/system/juce_TargetPlatform.h>
 #include <juce_audio_plugin_client/detail/juce_CheckSettingMacros.h>
 #include <juce_audio_plugin_client/detail/juce_IncludeSystemHeaders.h>
@@ -18,7 +19,7 @@ class AudioMidiSettingsWindow final : public juce::DialogWindow
 {
 public:
     AudioMidiSettingsWindow (juce::StandalonePluginHolder& holder, juce::PropertiesFile& settings)
-        : DialogWindow ("Audio / MIDI Settings", juce::Colour (0xff141922), true, true)
+        : DialogWindow ("Audio / MIDI Settings", NAMplifiedPalette::detailSurface, true, true)
     {
         setUsingNativeTitleBar (false);
         setResizable (false, false);
@@ -49,26 +50,26 @@ private:
         {
             heading.setText ("Audio / MIDI", juce::dontSendNotification);
             heading.setFont (namplifiedFontOptions (24.0f, juce::Font::bold));
-            heading.setColour (juce::Label::textColourId, juce::Colour (0xffeef2f7));
+            heading.setColour (juce::Label::textColourId, NAMplifiedPalette::text);
             addAndMakeVisible (heading);
 
             instructions.setText ("Select your interface, guitar input channel, and output. Allow microphone access if macOS asks.",
                                   juce::dontSendNotification);
             instructions.setFont (namplifiedFontOptions (14.0f, juce::Font::plain));
-            instructions.setColour (juce::Label::textColourId, juce::Colour (0xffc5cfdd));
+            instructions.setColour (juce::Label::textColourId, NAMplifiedPalette::secondaryText);
             addAndMakeVisible (instructions);
 
             mute.getToggleStateValue().referTo (holder.getMuteInputValue());
-            mute.setColour (juce::ToggleButton::textColourId, juce::Colour (0xffc5cfdd));
-            mute.setColour (juce::ToggleButton::tickColourId, juce::Colour (0xff70d9b6));
+            mute.setColour (juce::ToggleButton::textColourId, NAMplifiedPalette::secondaryText);
+            mute.setColour (juce::ToggleButton::tickColourId, NAMplifiedPalette::accent);
             addChildComponent (mute);
             mute.setVisible (holder.processor->getBus (true, 0) != nullptr);
 
             if (auto* processor = dynamic_cast<NAMplifiedAudioProcessor*> (holder.processor.get()))
             {
                 centerInput.setToggleState (settings.getBoolValue ("centerGuitarInput", true), juce::dontSendNotification);
-                centerInput.setColour (juce::ToggleButton::textColourId, juce::Colour (0xffc5cfdd));
-                centerInput.setColour (juce::ToggleButton::tickColourId, juce::Colour (0xff70d9b6));
+                centerInput.setColour (juce::ToggleButton::textColourId, NAMplifiedPalette::secondaryText);
+                centerInput.setColour (juce::ToggleButton::tickColourId, NAMplifiedPalette::accent);
                 centerInput.setTooltip ("Center the guitar before the amps and keep stereo effects on the output.");
                 centerInput.onClick = [this, processor, &settings]
                 {
@@ -90,8 +91,8 @@ private:
 
         void paint (juce::Graphics& g) override
         {
-            g.fillAll (juce::Colour (0xff141922));
-            g.setColour (juce::Colour (0xff384553));
+            g.fillAll (NAMplifiedPalette::detailSurface);
+            g.setColour (NAMplifiedPalette::outline);
             g.drawHorizontalLine (58, 24.0f, static_cast<float> (getWidth() - 24));
         }
 
@@ -221,12 +222,12 @@ public:
         if (auto* editor = processor->getActiveEditor())
             alert->setLookAndFeel (&editor->getLookAndFeel());
 
-        const auto panelColour = juce::Colour (0xff272523);
-        const auto darkColour = juce::Colour (0xff191817);
-        const auto textColour = juce::Colour (0xfff4eee5);
+        const auto panelColour = NAMplifiedPalette::panel;
+        const auto darkColour = NAMplifiedPalette::detailSurface;
+        const auto textColour = NAMplifiedPalette::text;
         alert->setColour (juce::AlertWindow::backgroundColourId, panelColour);
         alert->setColour (juce::AlertWindow::textColourId, textColour);
-        alert->setColour (juce::AlertWindow::outlineColourId, juce::Colour (0xffc1b8ac).withAlpha (0.28f));
+        alert->setColour (juce::AlertWindow::outlineColourId, NAMplifiedPalette::outline);
 
         alert->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
         alert->addButton ("Discard", 2);
@@ -234,7 +235,7 @@ public:
         alert->getButton ("Cancel")->setColour (juce::TextButton::buttonColourId, darkColour);
         alert->getButton ("Discard")->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff5b2b31));
         auto* saveButton = alert->getButton ("Save");
-        saveButton->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff70d9b6));
+        saveButton->setColour (juce::TextButton::buttonColourId, NAMplifiedPalette::accent);
         saveButton->setColour (juce::TextButton::textColourOffId, darkColour);
         alert->enterModalState (true, juce::ModalCallbackFunction::create ([this, processor, alert] (int result)
         {
