@@ -4609,7 +4609,7 @@ class NAMCaptureDialog final : public NAMplifiedDialog, private juce::Timer
 {
 public:
     NAMCaptureDialog (NAMplifiedAudioProcessor& p, juce::Component& parent)
-        : NAMplifiedDialog (parent, "Create NAM Capture", 760, 700),
+        : NAMplifiedDialog (parent, "Create NAM Capture", 760, 720),
           processor (p), session (p.getCaptureSession())
     {
         setHeadingFont (namplifiedDisplayFontOptions (29.0f));
@@ -4617,11 +4617,14 @@ public:
         session.open();
         styleLabel (muteStatus, "Signal chain muted", 14.0f, knobAccent, true);
         muteStatus.setJustificationType (juce::Justification::centred);
-        styleLabel (routingHint, "1. Connect interface out to gear in. Return the gear's line out or a mic to interface in.", 15.0f);
+        styleLabel (captureHeading, "Capture hardware", 17.0f, knobAccent, true);
+        styleLabel (trainingHeading, "Local training", 17.0f, knobAccent, true);
+        styleLabel (comparisonHeading, "Compare with your guitar DI", 17.0f, knobAccent, true);
+        styleLabel (rigHeading, "Save to your rig", 17.0f, knobAccent, true);
+        styleLabel (passageLabel, "Detected differences", 14.0f);
+        styleLabel (diInputLabel, "DI input", 14.0f);
+        styleLabel (routingHint, "Connect interface out to gear in, then return a line out or mic to the interface.", 14.0f);
         styleLabel (safety, "Never connect an amp's speaker output directly to your interface.", 14.0f);
-        styleLabel (instructions, "2. Set up the trainer, select the channels, and test levels. Then click Start capture.", 15.0f);
-        styleLabel (trainingHint, "3. Click Train model. Record or load a DI to compare it before selecting Use in Rig.", 15.0f);
-        styleLabel (comparisonHint, "Compare hardware and capture using the same guitar DI.", 14.0f, knobAccent, true);
         styleLabel (source, "Official NAM input.wav", 16.0f);
         styleLabel (sendLabel, "Interface output (send)", 15.0f);
         styleLabel (returnLabel, "Interface input (return)", 15.0f);
@@ -4702,6 +4705,51 @@ public:
         };
         addAndMakeVisible (disconnected);
         addButton (close, [this] { dismiss(); });
+
+        help.setTooltip ("Open the official Neural Amp Modeler trainer guide in your browser.");
+        send.setTooltip ("Choose the interface output physically connected to your gear's input.");
+        returnInput.setTooltip ("Choose the interface input receiving your gear's line output or microphone.");
+        level.setTooltip ("Set the test signal level sent to your gear. Run Test levels again after changing it.");
+        progressBar.setTooltip ("Shows progress while the hardware signal is being recorded.");
+        load.setTooltip ("Replace the official NAM test signal with a local WAV file.");
+        importPair.setTooltip ("Load a matching test-signal WAV and hardware-return WAV for local training.");
+        record.setTooltip ("Play the full NAM test signal through your gear and record its response.");
+        testLevel.setTooltip ("Send a short test signal and check for a missing or clipped return.");
+        cancel.setTooltip ("Stop the current recording or training. A saved WAV pair can be reused.");
+        save.setTooltip ("Save the test signal and recorded return as input.wav and output.wav.");
+        train.setTooltip ("Train and verify a local .nam model from the captured or imported WAV pair.");
+        setup.setTooltip ("Prepare the local NAM trainer so this app can train models on your Mac.");
+        log.setTooltip ("Open the trainer log to check progress or investigate an error.");
+        useModel.setTooltip ("Save the trained model to your capture library and load it into the selected amp slot. Disconnect the hardware send first.");
+        loadDI.setTooltip ("Load a dry guitar WAV for comparing the trained model with your gear.");
+        findDifferences.setTooltip ("Compare the same dry riff through your gear and the model. Keep the hardware connected for the first comparison.");
+        openComparison.setTooltip ("Open a saved Comparison.json to compare a previously recorded take without reconnecting your gear.");
+        fullTake.setTooltip ("Play the complete comparison take from the beginning.");
+        stopListening.setTooltip ("Stop comparison playback.");
+        listenA.setTooltip ("Select source A without moving the playback position.");
+        listenB.setTooltip ("Select source B without moving the playback position.");
+        exportModel.setTooltip ("Save a copy of the trained model as a .nam file.");
+        ampSlot.setTooltip ("Choose which amp slot receives the model when you click Use in Rig.");
+        diInput.setTooltip ("Choose the interface input connected directly to your guitar for recording a dry take.");
+        captureName.setTooltip ("Name the capture as it should appear in your model library.");
+        disconnected.setTooltip ("Unplug the hardware send cable, then tick this box to enable playback and Use in Rig.");
+        close.setTooltip ("Close the capture window and resume live monitoring. Disconnect the capture loop first.");
+
+        for (auto* button : { &record, &train, &setup, &findDifferences, &useModel })
+            button->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff514069));
+
+        int focusOrder = 1;
+        for (auto* control : std::initializer_list<juce::Component*> {
+                 &help, &load, &send, &returnInput, &level, &testLevel, &record, &cancel,
+                 &importPair, &save, &log, &setup, &train, &openComparison, &diInput,
+                 &recordDI, &loadDI, &findDifferences, &disconnected, &listenA, &listenB,
+                 &blind, &fullTake, &stopListening, &hits[0], &hits[1], &hits[2], &captureName,
+                 &ampSlot, &useModel, &exportModel, &close })
+            control->setExplicitFocusOrder (focusOrder++);
+
+        for (auto& button : hits)
+            button.setTooltip ("Loop this detected difference with a short lead-in before the marked point.");
+
         updateControls();
         startTimerHz (20);
         loadOfficialStimulus();
@@ -4722,6 +4770,12 @@ public:
         g.fillRoundedRectangle (bounds, 6.0f);
         g.setColour (knobAccent.withAlpha (0.4f));
         g.drawRoundedRectangle (bounds.reduced (0.5f), 6.0f, 1.0f);
+
+        const auto frame = panel();
+        g.setColour (knobAccent.withAlpha (0.19f));
+        for (auto* heading : { &trainingHeading, &comparisonHeading, &rigHeading })
+            g.drawHorizontalLine (heading->getY() - 5, static_cast<float> (frame.getX() + 24),
+                                 static_cast<float> (frame.getRight() - 24));
     }
 
     void resized() override
@@ -4729,92 +4783,97 @@ public:
         NAMplifiedDialog::resized();
         const auto frame = panel();
         muteStatus.setBounds (frame.getRight() - 184, frame.getY() + 41, 160, 28);
-        auto area = panel().reduced (24);
-        area.removeFromTop (76);
-        routingHint.setBounds (area.removeFromTop (23));
-        safety.setBounds (area.removeFromTop (22).withTrimmedLeft (16));
-        area.removeFromTop (5);
-        instructions.setBounds (area.removeFromTop (23));
-        trainingHint.setBounds (area.removeFromTop (23));
-        area.removeFromTop (8);
-        auto sourceRow = area.removeFromTop (36);
-        load.setBounds (sourceRow.removeFromLeft (168));
-        sourceRow.removeFromLeft (10);
-        help.setBounds (sourceRow.removeFromRight (150));
-        source.setBounds (sourceRow.withTrimmedRight (10));
-        area.removeFromTop (12);
-        auto labels = area.removeFromTop (22);
-        auto channels = area.removeFromTop (38);
-        const auto column = labels.getWidth() / 3;
-        for (auto pair : { std::pair<juce::Component*, juce::Component*> { &sendLabel, &send },
-                           std::pair<juce::Component*, juce::Component*> { &returnLabel, &returnInput },
-                           std::pair<juce::Component*, juce::Component*> { &levelLabel, &level } })
+        auto area = frame.reduced (24).withTrimmedTop (72);
+        const auto place = [] (juce::Rectangle<int>& row, juce::Component& control, int width)
         {
-            pair.first->setBounds (labels.removeFromLeft (column).withTrimmedRight (10));
-            pair.second->setBounds (channels.removeFromLeft (column).withTrimmedRight (10));
-        }
-        routingPreview.setBounds (area.removeFromTop (26));
-        progressBar.setBounds (area.removeFromTop (18));
-        area.removeFromTop (8);
-        status.setBounds (area.removeFromTop (52));
-        auto hardwareRow = area.removeFromTop (36);
-        record.setBounds (hardwareRow.removeFromLeft (148));
-        hardwareRow.removeFromLeft (8);
-        testLevel.setBounds (hardwareRow.removeFromLeft (124));
-        hardwareRow.removeFromLeft (8);
-        cancel.setBounds (hardwareRow.removeFromLeft (92));
-        save.setBounds (hardwareRow.removeFromRight (144));
-
-        area.removeFromTop (5);
-        auto trainerRow = area.removeFromTop (36);
-        importPair.setBounds (trainerRow.removeFromLeft (150));
-        trainerRow.removeFromLeft (8);
-        train.setBounds (trainerRow.removeFromLeft (144));
-        trainerRow.removeFromLeft (8);
-        setup.setBounds (trainerRow.removeFromLeft (150));
-        trainerRow.removeFromLeft (8);
-        log.setBounds (trainerRow.removeFromLeft (112));
-
-        area.removeFromTop (10);
-        auto comparisonTitle = area.removeFromTop (26);
-        openComparison.setBounds (comparisonTitle.removeFromRight (166));
-        comparisonHint.setBounds (comparisonTitle);
-        area.removeFromTop (4);
-        auto diRow = area.removeFromTop (34);
-        diInput.setBounds (diRow.removeFromLeft (130));
-        diRow.removeFromLeft (8);
-        recordDI.setBounds (diRow.removeFromLeft (105));
-        diRow.removeFromLeft (8);
-        loadDI.setBounds (diRow.removeFromLeft (105));
-        diRow.removeFromLeft (8);
-        findDifferences.setBounds (diRow.removeFromLeft (164));
-        diRow.removeFromLeft (8);
-        disconnected.setBounds (diRow);
-
-        area.removeFromTop (5);
-        auto listenRow = area.removeFromTop (34);
-        for (auto* button : { &listenA, &listenB, &blind, &fullTake, &stopListening })
+            control.setBounds (row.removeFromLeft (width));
+            row.removeFromLeft (8);
+        };
+        const auto placeRight = [] (juce::Rectangle<int>& row, juce::Component& control, int width)
         {
-            button->setBounds (listenRow.removeFromLeft (84));
-            listenRow.removeFromLeft (5);
-        }
+            control.setBounds (row.removeFromRight (width));
+            row.removeFromRight (8);
+        };
+        const auto section = [&area, &place] (juce::Label& title)
+        {
+            area.removeFromTop (10);
+            auto row = area.removeFromTop (28);
+            place (row, title, 320);
+            return row;
+        };
+
+        auto captureTitle = area.removeFromTop (24);
+        placeRight (captureTitle, help, 150);
+        captureHeading.setBounds (captureTitle);
+        routingHint.setBounds (area.removeFromTop (18));
+        safety.setBounds (area.removeFromTop (18));
+        area.removeFromTop (5);
+
+        auto sourceRow = area.removeFromTop (30);
+        placeRight (sourceRow, load, 150);
+        source.setBounds (sourceRow);
+        auto labels = area.removeFromTop (20);
+        auto channels = area.removeFromTop (32);
+        const auto column = (labels.getWidth() + 8) / 3;
+        place (labels, sendLabel, column - 8);
+        place (labels, returnLabel, column - 8);
+        levelLabel.setBounds (labels);
+        place (channels, send, column - 8);
+        place (channels, returnInput, column - 8);
+        level.setBounds (channels);
+
+        area.removeFromTop (6);
+        auto captureActions = area.removeFromTop (32);
+        placeRight (captureActions, record, 144);
+        placeRight (captureActions, testLevel, 116);
+        routingPreview.setBounds (captureActions);
+
+        section (trainingHeading);
+        auto trainerRow = area.removeFromTop (32);
+        place (trainerRow, importPair, 132);
+        place (trainerRow, save, 132);
+        place (trainerRow, log, 94);
+        placeRight (trainerRow, train, 136);
+        placeRight (trainerRow, setup, 142);
+
+        auto compareTitle = section (comparisonHeading);
+        placeRight (compareTitle, openComparison, 154);
+        area.removeFromTop (5);
+        auto diRow = area.removeFromTop (32);
+        place (diRow, diInputLabel, 52);
+        place (diRow, diInput, 94);
+        place (diRow, recordDI, 106);
+        place (diRow, loadDI, 100);
+        placeRight (diRow, findDifferences, 162);
+        area.removeFromTop (2);
+        disconnected.setBounds (area.removeFromTop (24));
+
+        auto listenRow = area.removeFromTop (30);
+        place (listenRow, listenA, 88);
+        place (listenRow, listenB, 88);
+        place (listenRow, blind, 104);
+        placeRight (listenRow, stopListening, 84);
+        placeRight (listenRow, fullTake, 96);
+        area.removeFromTop (5);
+        auto passagesRow = area.removeFromTop (28);
+        place (passagesRow, passageLabel, 158);
         for (auto& button : hits)
-        {
-            button.setBounds (listenRow.removeFromLeft (84));
-            listenRow.removeFromLeft (4);
-        }
+            place (passagesRow, button, 84);
 
-        area.removeFromTop (7);
-        auto footer = area.removeFromTop (34);
-        captureName.setBounds (footer.removeFromLeft (180));
-        footer.removeFromLeft (8);
-        ampSlot.setBounds (footer.removeFromLeft (86));
-        footer.removeFromLeft (8);
-        useModel.setBounds (footer.removeFromLeft (140));
-        footer.removeFromLeft (8);
-        exportModel.setBounds (footer.removeFromLeft (112));
-        close.setBounds (footer.removeFromRight (82));
-        exitHint.setBounds (area.removeFromTop (24));
+        area.removeFromTop (8);
+        auto statusRow = area.removeFromTop (42);
+        placeRight (statusRow, cancel, 86);
+        progressBar.setBounds (statusRow.removeFromBottom (12));
+        status.setBounds (statusRow);
+
+        section (rigHeading);
+        auto rigRow = area.removeFromTop (34);
+        place (rigRow, captureName, 176);
+        place (rigRow, ampSlot, 88);
+        place (rigRow, useModel, 132);
+        place (rigRow, exportModel, 108);
+        placeRight (rigRow, close, 84);
+        exitHint.setBounds (area.removeFromTop (22));
     }
 
 private:
@@ -5533,6 +5592,7 @@ private:
             else
                 listen (0, comparisonLength, false);
         }
+        updateControls();
     }
 
     juce::String modelName() const
@@ -5706,9 +5766,14 @@ private:
         openComparison.setEnabled (editable);
         loadDI.setEnabled (editable && modelReady);
         diInput.setEnabled (editable && modelReady);
-        recordDI.setButtonText (capturing && takeMode == TakeMode::di ? "Finish DI" : "Record DI");
+        const auto recordingDI = capturing && takeMode == TakeMode::di;
+        recordDI.setButtonText (recordingDI ? "Finish DI" : "Record DI");
+        recordDI.setTooltip (recordingDI ? "Finish recording and keep this dry take."
+                                         : "Record your dry guitar through the selected DI input.");
+        blind.setTooltip (blindActive ? "Reveal which source was the hardware and which was the NAM model."
+                                       : "Randomise the A/B assignment and start listening without revealing the sources.");
         recordDI.setEnabled ((editable && modelReady && diInput.getSelectedId() != 0)
-                             || (capturing && takeMode == TakeMode::di));
+                             || recordingDI);
         findDifferences.setEnabled (editable && modelReady && di.getNumSamples() > 0);
         for (auto* button : { &listenA, &listenB, &blind, &fullTake, &stopListening })
             button->setEnabled (editable && safeToPlay && comparisonLength > 0);
@@ -5746,7 +5811,8 @@ private:
     juce::ComboBox send, returnInput, diInput, ampSlot;
     juce::TextEditor captureName;
     juce::ToggleButton disconnected { "Send disconnected" };
-    juce::Label muteStatus, comparisonHint, instructions, trainingHint, routingHint, safety, status, routingPreview;
+    juce::Label captureHeading, trainingHeading, comparisonHeading, rigHeading, passageLabel, diInputLabel;
+    juce::Label muteStatus, routingHint, safety, status, routingPreview;
     juce::Label source, sendLabel, returnLabel, levelLabel, exitHint;
     juce::HyperlinkButton help { "NAM Trainer Guide",
         juce::URL ("https://neural-amp-modeler.readthedocs.io/en/latest/tutorials/gui.html") };
