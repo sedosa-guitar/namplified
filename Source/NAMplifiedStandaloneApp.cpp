@@ -288,6 +288,22 @@ private:
         {
             processor->setCenteredInput (appProperties.getUserSettings()->getBoolValue ("centerGuitarInput", true));
             auto* holderForCallback = holder.get();
+            processor->setCaptureChannelsCallback ([holderForCallback]
+            {
+                NAMplifiedAudioProcessor::CaptureChannels channels;
+                if (auto* device = holderForCallback->deviceManager.getCurrentAudioDevice())
+                {
+                    const auto appendActive = [] (juce::StringArray& destination, const juce::StringArray& names,
+                                                  const juce::BigInteger& active)
+                    {
+                        for (int i = active.findNextSetBit (0); i >= 0; i = active.findNextSetBit (i + 1))
+                            destination.add (names[i]);
+                    };
+                    appendActive (channels.first, device->getInputChannelNames(), device->getActiveInputChannels());
+                    appendActive (channels.second, device->getOutputChannelNames(), device->getActiveOutputChannels());
+                }
+                return channels;
+            });
             processor->setAudioStatusCallback ([holderForCallback]() -> juce::String
             {
                 using Permissions = juce::RuntimePermissions;

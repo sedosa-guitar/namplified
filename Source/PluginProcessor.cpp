@@ -2479,6 +2479,34 @@ bool NAMplifiedAudioProcessor::isCabEnabled (int slot) const
     return enabledParameter != nullptr && enabledParameter->load (std::memory_order_relaxed) >= 0.5f;
 }
 
+juce::Result NAMplifiedAudioProcessor::renderCaptureModel (const juce::File& file,
+                                                          const juce::AudioBuffer<float>& input,
+                                                          juce::AudioBuffer<float>& output)
+{
+    if (input.getNumChannels() != 1 || input.getNumSamples() == 0)
+        return juce::Result::fail ("A mono input take is required.");
+
+    constexpr int blockSize = 512;
+    NAMModel model;
+    juce::String error;
+    if (! model.create (file, NAMCaptureSession::sampleRate, blockSize, error))
+        return juce::Result::fail (error);
+
+    juce::AudioBuffer<float> rendered;
+    rendered.makeCopyOf (input);
+    for (int offset = 0; offset < rendered.getNumSamples(); offset += blockSize)
+    {
+        const int count = juce::jmin (blockSize, rendered.getNumSamples() - offset);
+        juce::AudioBuffer<float> block (rendered.getArrayOfWritePointers(), 1, offset, count);
+        model.process (block, 1, count);
+        for (int i = 0; i < count; ++i)
+            if (! std::isfinite (block.getSample (0, i)))
+                return juce::Result::fail ("The model produced non-finite samples.");
+    }
+    output = std::move (rendered);
+    return juce::Result::ok();
+}
+
 void NAMplifiedAudioProcessor::loadNAMCapture (int slot, const juce::File& file)
 {
     if (slot == boostNAMSlot)

@@ -80,6 +80,33 @@ inline juce::Result loadOfficialStimulus (const juce::File& cacheDirectory, Stim
     return readStimulus (cached, target);
 }
 
+inline juce::Result readReturn (const juce::File& file, int expectedSamples, juce::AudioBuffer<float>& take)
+{
+    juce::WavAudioFormat format;
+    auto stream = file.createInputStream();
+    std::unique_ptr<juce::AudioFormatReader> reader (stream != nullptr
+        ? format.createReaderFor (stream.release(), true) : nullptr);
+    if (reader == nullptr || reader->sampleRate != NAMCaptureSession::sampleRate
+        || reader->numChannels != 1 || reader->lengthInSamples != expectedSamples)
+        return juce::Result::fail ("The return must be mono at 48 kHz and exactly as long as the reference WAV.");
+
+    juce::AudioBuffer<float> recorded (1, expectedSamples);
+    if (! reader->read (&recorded, 0, expectedSamples, 0, true, false))
+        return juce::Result::fail ("Could not read the return WAV.");
+    float peak = 0.0f;
+    const auto* audio = recorded.getReadPointer (0);
+    for (int i = 0; i < expectedSamples; ++i)
+    {
+        if (! std::isfinite (audio[i]))
+            return juce::Result::fail ("The return WAV contains invalid audio samples.");
+        peak = juce::jmax (peak, std::abs (audio[i]));
+    }
+    if (peak < 0.001f || peak >= 0.999f)
+        return juce::Result::fail (peak < 0.001f ? "The return WAV is almost silent." : "The return WAV may be clipped.");
+    take = std::move (recorded);
+    return juce::Result::ok();
+}
+
 inline juce::Result exportPair (const juce::File& parent, const Stimulus& stimulus,
                                 const juce::AudioBuffer<float>& take, juce::File& destination)
 {
