@@ -668,6 +668,12 @@ NAMplifiedAudioProcessor::IRParameters::ParameterLayout NAMplifiedAudioProcessor
     addKnob ("delayDuck", "Delay Ducking", 0.0f, 1.0f, 0.0f);
     addKnob ("delayDuckThreshold", "Delay Duck Threshold", -48.0f, 0.0f, -30.0f);
     addKnob ("delayDuckRelease", "Delay Duck Release", 20.0f, 1000.0f, 250.0f);
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "delayLead", 1 }, "Delay Engine", juce::StringArray { "Classic", "Stereo Lead" }, 0));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "delayDivision", 1 }, "Delay Tempo",
+        juce::StringArray { "Free", "1/4", "Dotted 1/8", "1/8", "1/8 Triplet" }, 0));
+    addKnob ("delayModulation", "Delay Modulation", 0.0f, 1.0f, 0.15f);
     addToggle ("reverbOn", "Reverb", true);
     addKnob ("reverbSize", "Reverb Size", 0.0f, 1.0f, 0.35f);
     addKnob ("reverbMix", "Reverb Mix", 0.0f, 1.0f, 0.12f);
@@ -675,6 +681,8 @@ NAMplifiedAudioProcessor::IRParameters::ParameterLayout NAMplifiedAudioProcessor
         juce::ParameterID { "reverbMode", 1 }, "Reverb Mode",
         juce::StringArray { "Room", "Plate", "Cloud", "IR" }, 0));
     addKnob ("reverbDamping", "Reverb Damping", 0.0f, 1.0f, 0.45f);
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "plateLead", 1 }, "Plate Engine", juce::StringArray { "Classic Plate", "Studio Plate" }, 0));
     addKnob ("reverbPreDelay", "Reverb Pre-Delay", 0.0f, 100.0f, 0.0f);
     addKnob ("roomSize", "Room Size", 0.5f, 1.5f, 1.0f);
     addKnob ("roomEarlyMix", "Early Reflections", 0.0f, 1.0f, 0.35f);
@@ -1479,6 +1487,8 @@ void NAMplifiedAudioProcessor::prepareToPlay (double sampleRate, int samplesPerB
         reverbConvolver.prepare (spec);
     }
     plateReverb.prepare (sampleRate);
+    leadDelay.prepare (sampleRate);
+    leadPlate.prepare (sampleRate);
     roomReverb.prepare (sampleRate);
     cloudReverb.prepare (sampleRate);
 }
@@ -1917,7 +1927,33 @@ void NAMplifiedAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     const auto sharedParallelIR = get ("parallelIRMode") >= 0.5f;
     const auto processEffect = [&] (juce::AudioBuffer<float>& target, int stage)
     {
-        if (stage == 0 && enabled ("delayOn"))
+        if (stage == 0 && enabled ("delayLead"))
+        {
+            auto milliseconds = get ("delayTime", 375.0f);
+            const auto division = juce::jlimit (0, 4, juce::roundToInt (get ("delayDivision")));
+            if (division > 0)
+            {
+                auto bpm = static_cast<double> (get ("looperTempo", 120.0f));
+                if (auto* playHead = getPlayHead())
+                    if (const auto position = playHead->getPosition())
+                        if (const auto tempo = position->getBpm(); tempo && std::isfinite (*tempo) && *tempo > 0.0)
+                            bpm = *tempo;
+                constexpr double beats[] { 0.0, 1.0, 0.75, 0.5, 1.0 / 3.0 };
+                milliseconds = static_cast<float> (juce::jlimit (1.0, 1200.0, 60000.0 * beats[division] / bpm));
+            }
+            leadDelay.process (target, numChannels,
+                { milliseconds, get ("delayFeedback"), get ("delayMix"), get ("delayHighPass"),
+                  get ("delayLowPass"), get ("delayDuck"), get ("delayDuckThreshold"),
+                  get ("delayDuckRelease"), get ("delayModulation"),
+                  get ("delayMode") >= 1.5f, enabled ("delayOn") });
+        }
+        else if (stage == 1 && enabled ("plateLead") && juce::roundToInt (get ("reverbMode")) == 1)
+        {
+            leadPlate.process (target, numChannels,
+                { get ("reverbSize"), get ("reverbDamping"), get ("reverbPreDelay"), get ("reverbMix"),
+                  get ("reverbWidth"), get ("reverbHighPass"), get ("reverbLowPass"), enabled ("reverbOn") });
+        }
+        else if (stage == 0 && enabled ("delayOn"))
         {
             const auto delaySamples = static_cast<float> (juce::jlimit (1.0, sampleRate * 1.2,
                 static_cast<double> (get ("delayTime", 360.0f)) * sampleRate / 1000.0));
@@ -2395,7 +2431,8 @@ void NAMplifiedAudioProcessor::setStateInformation (const void* data, int sizeIn
         const auto usedAdvancedChorus = state.getChildWithProperty ("id", "chorusRandom").isValid();
         for (const auto* id : { "outputMode", "parallelOutput", "looperOn", "looperClick", "looperTempo", "looperMeter", "looperLength", "looperCountIn", "looperHostSync", "chorusMode", "chorusRandom", "chorusRegen",
                                 "chorusDerez", "chorusBuffer", "chorusOutput",
-                                "delayPosition", "reverbPosition", "chorusPosition" })
+                                "delayPosition", "reverbPosition", "chorusPosition",
+                                "delayLead", "delayDivision", "delayModulation", "plateLead" })
         {
             if (state.getChildWithProperty ("id", id).isValid())
                 continue;

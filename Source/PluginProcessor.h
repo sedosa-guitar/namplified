@@ -15,6 +15,7 @@
 #include <vector>
 #include "CleanBoost.h"
 #include "KPlate140.h"
+#include "LeadTimeEffects.h"
 #include "Galactic2.h"
 #include "DragonflyRoom.h"
 #include "TakeCareChorus.h"
@@ -307,6 +308,8 @@ private:
     TrackLooper looper;
     juce::dsp::Limiter<float> outputSafetyLimiter;
     airwindows::KPlate140 plateReverb;
+    LeadTimeEffects::StereoDelay leadDelay;
+    LeadTimeEffects::StereoPlate leadPlate;
     DragonflyRoom roomReverb;
     airwindows::Galactic2 cloudReverb;
 
